@@ -42,16 +42,16 @@ public class DataSeeder implements CommandLineRunner {
     private final CartRepository cartRepository;
     private final PasswordEncoder passwordEncoder;
 
-    @Value("${app.init.admin-email:${app.init.admin.email:}}")
+    @Value("${app.init.admin.email:}")
     private String adminEmail;
 
-    @Value("${app.init.admin-password:${app.init.admin.password:}}")
+    @Value("${app.init.admin.password:}")
     private String adminPassword;
 
-    @Value("${app.init.customer-email:${app.init.customer.email:}}")
+    @Value("${app.init.customer.email:}")
     private String customerEmail;
 
-    @Value("${app.init.customer-password:${app.init.customer.password:}}")
+    @Value("${app.init.customer.password:}")
     private String customerPassword;
 
     @Value("${app.init.catalog.enabled:false}")
