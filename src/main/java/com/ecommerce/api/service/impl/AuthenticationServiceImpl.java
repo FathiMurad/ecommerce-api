@@ -49,7 +49,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
     public AuthenticationResponse register(RegisterRequest request) {
         Objects.requireNonNull(request, "Registration request cannot be null.");
 
-        String normalizedEmail = Emails.normalize(request.getEmail());
+        String normalizedEmail = Emails.normalize(request.email());
 
         if (userRepository.existsByEmail(normalizedEmail)) {
             log.warn("Registration rejected: Duplicate email conflict for requested account");
@@ -57,10 +57,10 @@ class AuthenticationServiceImpl implements AuthenticationService {
         }
 
         User user = User.builder()
-                .firstName(trimToEmpty(request.getFirstName()))
-                .lastName(trimToEmpty(request.getLastName()))
+                .firstName(trimToEmpty(request.firstName()))
+                .lastName(trimToEmpty(request.lastName()))
                 .email(normalizedEmail)
-                .password(passwordEncoder.encode(request.getPassword()))
+                .password(passwordEncoder.encode(request.password()))
                 .role(Role.ROLE_CUSTOMER)
                 .isActive(true)
                 .build();
