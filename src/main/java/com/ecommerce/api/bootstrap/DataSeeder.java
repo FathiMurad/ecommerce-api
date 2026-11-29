@@ -10,6 +10,7 @@ import com.ecommerce.api.repository.CartRepository;
 import com.ecommerce.api.repository.CategoryRepository;
 import com.ecommerce.api.repository.ProductRepository;
 import com.ecommerce.api.repository.UserRepository;
+import com.ecommerce.api.util.Emails;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
@@ -69,51 +70,74 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void seedUsersAndCarts() {
-        if (!StringUtils.hasText(adminEmail) || !StringUtils.hasText(adminPassword)) {
-            log.warn("Admin bootstrap skipped: ADMIN_EMAIL / ADMIN_PASSWORD not configured.");
-        } else {
-            String normalizedAdminEmail = adminEmail.trim().toLowerCase();
-            if (!userRepository.existsByEmail(normalizedAdminEmail)) {
-                User admin = User.builder()
-                        .firstName("Super")
-                        .lastName("Admin")
-                        .email(normalizedAdminEmail)
-                        .password(passwordEncoder.encode(adminPassword))
-                        .role(Role.ROLE_ADMIN)
-                        .isActive(true)
-                        .build();
-                userRepository.save(admin);
-                log.info("Default Admin initialized with email={}", normalizedAdminEmail);
-            } else {
-                log.info("Admin user already exists. Preserving existing admin credentials without overwriting.");
-            }
+        seedUserIfMissing(
+                adminEmail,
+                adminPassword,
+                "Super",
+                "Admin",
+                Role.ROLE_ADMIN,
+                false,
+                "ADMIN_EMAIL / ADMIN_PASSWORD"
+        );
+
+        seedUserIfMissing(
+                customerEmail,
+                customerPassword,
+                "Default",
+                "Customer",
+                Role.ROLE_CUSTOMER,
+                true,
+                "CUSTOMER_EMAIL / CUSTOMER_PASSWORD"
+        );
+    }
+
+    private void seedUserIfMissing(
+            String rawEmail,
+            String rawPassword,
+            String firstName,
+            String lastName,
+            Role role,
+            boolean createInitialCart,
+            String envHint
+    ) {
+        if (!StringUtils.hasText(rawEmail) || !StringUtils.hasText(rawPassword)) {
+            log.warn("{} bootstrap skipped: {} not configured.", role.name(), envHint);
+            return;
         }
 
-        if (!StringUtils.hasText(customerEmail) || !StringUtils.hasText(customerPassword)) {
-            log.warn("Customer bootstrap skipped: CUSTOMER_EMAIL / CUSTOMER_PASSWORD not configured.");
-        } else {
-            String normalizedCustomerEmail = customerEmail.trim().toLowerCase();
-            if (!userRepository.existsByEmail(normalizedCustomerEmail)) {
-                User customer = User.builder()
-                        .firstName("Default")
-                        .lastName("Customer")
-                        .email(normalizedCustomerEmail)
-                        .password(passwordEncoder.encode(customerPassword))
-                        .role(Role.ROLE_CUSTOMER)
-                        .isActive(true)
-                        .build();
-                User savedCustomer = userRepository.save(customer);
-
-                Cart customerCart = Cart.builder()
-                        .user(savedCustomer)
-                        .cartToken(UUID.randomUUID().toString())
-                        .build();
-                cartRepository.save(customerCart);
-                log.info("Default Customer and initial cart initialized with email={}", normalizedCustomerEmail);
-            } else {
-                log.info("Default Customer already exists. Preserving existing customer credentials.");
-            }
+        String normalizedEmail = Emails.normalize(rawEmail);
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            log.info("{} user already exists. Preserving existing credentials without overwriting.", role.name());
+            return;
         }
+
+        User savedUser = createAndSaveUser(firstName, lastName, normalizedEmail, rawPassword, role);
+
+        if (createInitialCart) {
+            createInitialCartForUser(savedUser);
+        }
+
+        log.info("Default {} initialized with email={}", role.name(), normalizedEmail);
+    }
+
+    private User createAndSaveUser(String firstName, String lastName, String email, String rawPassword, Role role) {
+        User user = User.builder()
+                .firstName(firstName)
+                .lastName(lastName)
+                .email(email)
+                .password(passwordEncoder.encode(rawPassword))
+                .role(role)
+                .isActive(true)
+                .build();
+        return userRepository.save(user);
+    }
+
+    private void createInitialCartForUser(User user) {
+        Cart cart = Cart.builder()
+                .user(user)
+                .cartToken(UUID.randomUUID().toString())
+                .build();
+        cartRepository.save(cart);
     }
 
     private void seedSupermarketCatalog() {
