@@ -1,18 +1,17 @@
 package com.ecommerce.api.dto.response;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import org.jspecify.annotations.NonNull;
 
 /**
  * Response payload containing the JWT issued upon successful authentication.
  */
-@Data
 @Builder
-@AllArgsConstructor
-@NoArgsConstructor
-public class AuthenticationResponse {
-
-    private String token;
+public record AuthenticationResponse(
+        String token
+) {
+    @Override
+    public @NonNull String toString() {
+        return "AuthenticationResponse[token=***]";
+    }
 }
