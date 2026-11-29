@@ -3,42 +3,39 @@ package com.ecommerce.api.dto.response;
 import com.ecommerce.api.entity.Payment;
 import com.ecommerce.api.entity.enums.PaymentMethod;
 import com.ecommerce.api.entity.enums.PaymentStatus;
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 /**
  * Response payload representing the outcome and metadata of a payment transaction.
  */
-@Data
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class PaymentResponse {
-
-    private Long paymentId;
-    private String transactionId;
-    private String orderTrackingNumber;
-    private BigDecimal amount;
-    private PaymentStatus status;
-    private PaymentMethod paymentMethod;
-    private String failureReason;
-    private LocalDateTime timestamp;
-
+public record PaymentResponse(
+        Long paymentId,
+        String transactionId,
+        String orderTrackingNumber,
+        BigDecimal amount,
+        PaymentStatus status,
+        PaymentMethod paymentMethod,
+        String failureReason,
+        LocalDateTime timestamp
+) {
     public static PaymentResponse fromEntity(Payment payment) {
-        return PaymentResponse.builder()
-                .paymentId(payment.getId())
-                .transactionId(payment.getTransactionId())
-                .orderTrackingNumber(payment.getOrder().getTrackingNumber())
-                .amount(payment.getAmount())
-                .status(payment.getStatus())
-                .paymentMethod(payment.getPaymentMethod())
-                .failureReason(payment.getFailureReason())
-                .timestamp(payment.getCreatedAt())
-                .build();
+        Objects.requireNonNull(payment, "Payment entity cannot be null");
+        String trackingNumber = payment.getOrder() != null ? payment.getOrder().getTrackingNumber() : null;
+
+        return new PaymentResponse(
+                payment.getId(),
+                payment.getTransactionId(),
+                trackingNumber,
+                payment.getAmount(),
+                payment.getStatus(),
+                payment.getPaymentMethod(),
+                payment.getFailureReason(),
+                payment.getCreatedAt()
+        );
     }
 }
