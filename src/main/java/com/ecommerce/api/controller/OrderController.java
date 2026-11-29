@@ -129,7 +129,7 @@ class OrderController {
             @PathVariable String trackingNumber,
             @Valid @RequestBody UpdateOrderStatusRequest request
     ) {
-        OrderResponse updatedOrder = orderService.updateOrderStatus(trackingNumber, request.getStatus());
+        OrderResponse updatedOrder = orderService.updateOrderStatus(trackingNumber, request.status());
         return ResponseEntity.ok(updatedOrder);
     }
 
