@@ -55,12 +55,12 @@ class CategoryServiceImpl implements CategoryService {
     public CategoryResponse createCategory(CategoryRequest request) {
         Objects.requireNonNull(request, "Category request cannot be null.");
 
-        String name = request.getName().trim();
+        String name = request.name().trim();
         ensureNameAvailable(name, null);
 
         Category category = Category.builder()
                 .name(name)
-                .description(request.getDescription())
+                .description(request.description())
                 .build();
         Category savedCategory = categoryRepository.save(category);
         log.info("Created category id={} with name='{}'", savedCategory.getId(), savedCategory.getName());
@@ -77,11 +77,11 @@ class CategoryServiceImpl implements CategoryService {
 
         Category category = categoryRepository.getOrThrow(id);
 
-        String name = request.getName().trim();
+        String name = request.name().trim();
         ensureNameAvailable(name, id);
 
         category.setName(name);
-        category.setDescription(request.getDescription());
+        category.setDescription(request.description());
 
         eventPublisher.publishEvent(new CategoryUpdatedEvent(id));
         log.info("Updated category id={} with name='{}'", category.getId(), category.getName());

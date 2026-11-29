@@ -79,14 +79,14 @@ class AuthenticationServiceImpl implements AuthenticationService {
     public AuthenticationResponse authenticate(LoginRequest request) {
         Objects.requireNonNull(request, "Login request cannot be null.");
 
-        String normalizedEmail = Emails.normalize(request.getEmail());
+        String normalizedEmail = Emails.normalize(request.email());
         String clientIp = httpServletRequest.getRemoteAddr();
 
         rateLimiterService.checkEmailLoginAllowed(normalizedEmail, clientIp);
 
         try {
             Authentication authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(normalizedEmail, request.getPassword())
+                    new UsernamePasswordAuthenticationToken(normalizedEmail, request.password())
             );
 
             rateLimiterService.clearFailedLogins(normalizedEmail, clientIp);
