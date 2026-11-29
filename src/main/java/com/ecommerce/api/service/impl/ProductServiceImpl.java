@@ -72,10 +72,10 @@ class ProductServiceImpl implements ProductService {
     public ProductResponse createProduct(ProductRequest request) {
         Objects.requireNonNull(request, "Product request cannot be null.");
 
-        Category category = categoryRepository.getOrThrow(request.getCategoryId());
+        Category category = categoryRepository.getOrThrow(request.categoryId());
         Product product = Product.builder().build();
         applyRequest(product, request, category);
-        attachProductImages(product, request.getImageUrls());
+        attachProductImages(product, request.imageUrls());
 
         Product savedProduct = productRepository.save(product);
         log.info("Created product id={} with name='{}'", savedProduct.getId(), savedProduct.getName());
@@ -91,13 +91,13 @@ class ProductServiceImpl implements ProductService {
         Objects.requireNonNull(request, "Product request cannot be null.");
 
         Product product = productRepository.getWithImagesOrThrow(id);
-        Category category = categoryRepository.getOrThrow(request.getCategoryId());
+        Category category = categoryRepository.getOrThrow(request.categoryId());
 
         applyRequest(product, request, category);
 
-        if (request.getImageUrls() != null) {
+        if (request.imageUrls() != null) {
             product.getImages().clear();
-            attachProductImages(product, request.getImageUrls());
+            attachProductImages(product, request.imageUrls());
         }
 
         log.info("Updated product id={} with name='{}'", product.getId(), product.getName());
@@ -124,10 +124,10 @@ class ProductServiceImpl implements ProductService {
     }
 
     private void applyRequest(Product product, ProductRequest request, Category category) {
-        product.setName(request.getName().trim());
-        product.setDescription(request.getDescription());
-        product.setPrice(request.getPrice());
-        product.setStockQuantity(request.getStockQuantity());
+        product.setName(request.name().trim());
+        product.setDescription(request.description());
+        product.setPrice(request.price());
+        product.setStockQuantity(request.stockQuantity());
         product.setCategory(category);
     }
 
