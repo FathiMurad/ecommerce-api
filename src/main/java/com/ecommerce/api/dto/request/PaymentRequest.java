@@ -10,11 +10,8 @@ import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-import lombok.ToString;
+import org.jspecify.annotations.NonNull;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -24,38 +21,32 @@ import java.time.format.DateTimeFormatter;
 /**
  * Request payload for processing an order payment, including conditional card validation rules.
  */
-@Data
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class PaymentRequest {
+public record PaymentRequest(
+        @NotNull(message = "Payment method is required")
+        PaymentMethod paymentMethod,
 
+        @DecimalMin(value = "0.01", message = "Payment amount must be greater than zero")
+        @Digits(
+                integer = MoneyConstants.PRECISION - MoneyConstants.SCALE,
+                fraction = MoneyConstants.SCALE,
+                message = "Payment amount format is invalid"
+        )
+        BigDecimal amount,
+
+        @Pattern(regexp = "^[0-9]{16}$", message = "Card number must be exactly 16 digits")
+        String cardNumber,
+
+        @Size(max = Order.CUSTOMER_NAME_MAX_LENGTH, message = "Card holder name must not exceed {max} characters")
+        String cardHolderName,
+
+        @Pattern(regexp = "^(0[1-9]|1[0-2])/[0-9]{2}$", message = "Expiry format must be MM/YY")
+        String expiryDate,
+
+        @Pattern(regexp = "^[0-9]{3,4}$", message = "CVV must be 3 or 4 digits")
+        String cvv
+) {
     private static final DateTimeFormatter EXPIRY_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
-
-    @NotNull(message = "Payment method is required")
-    private PaymentMethod paymentMethod;
-
-    @DecimalMin(value = "0.01", message = "Payment amount must be greater than zero")
-    @Digits(
-            integer = MoneyConstants.PRECISION - MoneyConstants.SCALE,
-            fraction = MoneyConstants.SCALE,
-            message = "Payment amount format is invalid"
-    )
-    private BigDecimal amount;
-
-    @ToString.Exclude
-    @Pattern(regexp = "^[0-9]{16}$", message = "Card number must be exactly 16 digits")
-    private String cardNumber;
-
-    @Size(max = Order.CUSTOMER_NAME_MAX_LENGTH, message = "Card holder name must not exceed {max} characters")
-    private String cardHolderName;
-
-    @Pattern(regexp = "^(0[1-9]|1[0-2])/[0-9]{2}$", message = "Expiry format must be MM/YY")
-    private String expiryDate;
-
-    @ToString.Exclude
-    @Pattern(regexp = "^[0-9]{3,4}$", message = "CVV must be 3 or 4 digits")
-    private String cvv;
 
     @JsonIgnore
     @AssertTrue(message = "Card number, card holder name, expiry date, and CVV are required for card payments")
@@ -104,5 +95,16 @@ public class PaymentRequest {
             doubleDigit = !doubleDigit;
         }
         return sum % 10 == 0;
+    }
+
+    @Override
+    public @NonNull String toString() {
+        return "PaymentRequest[" +
+                "paymentMethod=" + paymentMethod +
+                ", amount=" + amount +
+                ", cardNumber=***" +
+                ", cardHolderName=" + cardHolderName +
+                ", expiryDate=" + expiryDate +
+                ", cvv=***]";
     }
 }

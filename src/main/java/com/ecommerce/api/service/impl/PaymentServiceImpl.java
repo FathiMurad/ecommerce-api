@@ -57,7 +57,7 @@ class PaymentServiceImpl implements PaymentService {
     public PaymentResponse processPayment(String trackingNumber, PaymentRequest request, User viewer) {
         Objects.requireNonNull(trackingNumber, "Tracking number cannot be null.");
         Objects.requireNonNull(request, "Payment request cannot be null.");
-        Objects.requireNonNull(request.getPaymentMethod(), "Payment method is required.");
+        Objects.requireNonNull(request.paymentMethod(), "Payment method is required.");
 
         Order order = orderRepository.getByTrackingNumberOrThrow(trackingNumber.trim());
         orderAccessPolicy.assertCanAccess(order, viewer);
@@ -78,9 +78,9 @@ class PaymentServiceImpl implements PaymentService {
 
             payment.setTransactionId(PublicIdGenerator.generateTransactionId());
             payment.setAmount(chargeAmount);
-            payment.setPaymentMethod(request.getPaymentMethod());
+            payment.setPaymentMethod(request.paymentMethod());
 
-            boolean isDeclined = request.getCardNumber() != null && request.getCardNumber().endsWith("0000");
+            boolean isDeclined = request.cardNumber() != null && request.cardNumber().endsWith("0000");
             Outcome outcome = isDeclined
                     ? new Outcome(
                     PaymentStatus.FAILED,
@@ -144,9 +144,9 @@ class PaymentServiceImpl implements PaymentService {
             throw new ConflictException("Cannot process payment for an order with status: " + order.getStatus());
         }
 
-        if (request.getAmount() != null && request.getAmount().compareTo(order.getTotalAmount()) != 0) {
+        if (request.amount() != null && request.amount().compareTo(order.getTotalAmount()) != 0) {
             throw new BusinessRuleViolationException(
-                    "Payment amount (" + request.getAmount() + ") does not match order total (" + order.getTotalAmount() + ")."
+                    "Payment amount (" + request.amount() + ") does not match order total (" + order.getTotalAmount() + ")."
             );
         }
     }
