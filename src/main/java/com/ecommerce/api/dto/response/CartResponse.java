@@ -6,8 +6,8 @@ import com.ecommerce.api.entity.CartItem;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Response payload representing complete shopping cart details, items, and financial totals.
@@ -31,24 +31,37 @@ public record CartResponse(
     }
 
     public static CartResponse fromEntity(Cart cart) {
-        List<CartItemResponse> itemResponses = new ArrayList<>();
-        int itemCount = 0;
+        Objects.requireNonNull(cart, "Cart entity cannot be null");
 
-        if (cart.getItems() != null) {
-            for (CartItem item : cart.getItems()) {
-                itemResponses.add(CartItemResponse.fromEntity(item));
-                if (item.getQuantity() != null) {
-                    itemCount += item.getQuantity();
-                }
-            }
-        }
-
+        List<CartItem> cartItems = cart.getItems();
         return new CartResponse(
                 cart.getId(),
                 cart.getCartToken(),
-                itemResponses,
+                mapItems(cartItems),
                 cart.calculateTotalAmount(),
-                itemCount
+                calculateTotalItems(cartItems)
         );
+    }
+
+    private static List<CartItemResponse> mapItems(List<CartItem> items) {
+        if (items == null || items.isEmpty()) {
+            return List.of();
+        }
+        return items.stream()
+                .filter(Objects::nonNull)
+                .map(CartItemResponse::fromEntity)
+                .toList();
+    }
+
+    private static int calculateTotalItems(List<CartItem> items) {
+        if (items == null || items.isEmpty()) {
+            return 0;
+        }
+        return items.stream()
+                .filter(Objects::nonNull)
+                .map(CartItem::getQuantity)
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .sum();
     }
 }
