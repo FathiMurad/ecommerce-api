@@ -206,16 +206,20 @@ class ReviewFixesVerificationTest {
     }
 
     @Test
-    @DisplayName("Conflict HTTP 409 returned for invalid state transitions and deleting category with products")
-    void shouldReturn409ConflictForStateViolations() throws Exception {
+    @DisplayName("Deleting a category that still contains products returns 409 Conflict")
+    void shouldReturn409ConflictWhenDeletingCategoryWithProducts() throws Exception {
         String adminToken = obtainAdminToken();
 
-        // Deleting category 1 (contains products) -> 409 Conflict
         mockMvc.perform(delete("/api/categories/1")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isConflict());
+    }
 
-        // Order invalid state transition -> 409 Conflict
+    @Test
+    @DisplayName("Skipping required order state transitions returns 409 Conflict")
+    void shouldReturn409ConflictForInvalidOrderStateTransition() throws Exception {
+        String adminToken = obtainAdminToken();
+
         MvcResult cartRes = mockMvc.perform(post("/api/cart/items")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new AddToCartRequest(1L, 1))))
