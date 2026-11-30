@@ -15,6 +15,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.domain.PageRequest;
@@ -26,6 +27,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -46,12 +49,18 @@ class ReviewFixesVerificationTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Value("${app.init.admin.email}")
+    private String adminEmail;
+
+    @Value("${app.init.admin.password}")
+    private String adminPassword;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private String obtainAdminToken() throws Exception {
         LoginRequest loginRequest = LoginRequest.builder()
-                .email("admin@ecommerce.com")
-                .password("Admin@123456")
+                .email(adminEmail)
+                .password(adminPassword)
                 .build();
 
         MvcResult result = mockMvc.perform(post("/api/auth/login")
@@ -63,9 +72,63 @@ class ReviewFixesVerificationTest {
         return objectMapper.readTree(result.getResponse().getContentAsString()).get("token").asText();
     }
 
+    private List<Long> getAvailableProductIds(int count) throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/products")
+                        .param("size", String.valueOf(Math.max(count, 10))))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode content = objectMapper.readTree(result.getResponse().getContentAsString()).get("content");
+        List<Long> ids = new ArrayList<>();
+        for (JsonNode product : content) {
+            if (product.get("stockQuantity").asInt() >= 2) {
+                ids.add(product.get("id").asLong());
+                if (ids.size() == count) {
+                    break;
+                }
+            }
+        }
+        assertThat(ids).hasSize(count);
+        return ids;
+    }
+
+    private Long findCategoryIdWithProducts() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/products")
+                        .param("size", "1"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode content = objectMapper.readTree(result.getResponse().getContentAsString()).get("content");
+        assertThat(content.isArray() && !content.isEmpty()).isTrue();
+        return content.get(0).get("categoryId").asLong();
+    }
+
+    private JsonNode createGuestOrder(Long productId, String name, String email, String address) throws Exception {
+        MvcResult cartRes = mockMvc.perform(post("/api/cart/items")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AddToCartRequest(productId, 1))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String cartToken = objectMapper.readTree(cartRes.getResponse().getContentAsString()).get("cartToken").asText();
+
+        CheckoutRequest checkout = new CheckoutRequest(name, email, address);
+        MvcResult orderRes = mockMvc.perform(post("/api/orders/checkout")
+                        .header("X-Cart-Token", cartToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(checkout)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        return objectMapper.readTree(orderRes.getResponse().getContentAsString());
+    }
+
     @Test
     @DisplayName("Checkout merges guest cart items into existing user cart instead of dropping them")
     void shouldMergeGuestCartIntoUserCartOnCheckout() throws Exception {
+        List<Long> productIds = getAvailableProductIds(2);
+        Long firstProductId = productIds.get(0);
+        Long secondProductId = productIds.get(1);
+
         RegisterRequest register = RegisterRequest.builder()
                 .firstName("Merge")
                 .lastName("Tester")
@@ -80,17 +143,17 @@ class ReviewFixesVerificationTest {
                 .andReturn();
         String userToken = objectMapper.readTree(regRes.getResponse().getContentAsString()).get("token").asText();
 
-        // 1. User adds product 1 (qty 1) to their authenticated cart
+        // 1. User adds first product to their authenticated cart
         mockMvc.perform(post("/api/cart/items")
                         .header("Authorization", "Bearer " + userToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new AddToCartRequest(1L, 1))))
+                        .content(objectMapper.writeValueAsString(new AddToCartRequest(firstProductId, 1))))
                 .andExpect(status().isOk());
 
-        // 2. Guest adds product 2 (qty 2) to an anonymous cart
+        // 2. Guest adds second product to an anonymous cart
         MvcResult guestCartRes = mockMvc.perform(post("/api/cart/items")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new AddToCartRequest(2L, 2))))
+                        .content(objectMapper.writeValueAsString(new AddToCartRequest(secondProductId, 2))))
                 .andExpect(status().isOk())
                 .andReturn();
         String guestCartToken = objectMapper.readTree(guestCartRes.getResponse().getContentAsString())
@@ -111,21 +174,8 @@ class ReviewFixesVerificationTest {
     @Test
     @DisplayName("Declined payment leaves order PENDING for first 4 attempts, cancels on 5th, and blocks 6th with 409 Conflict")
     void shouldKeepOrderPendingOnDeclineAndBlockAfterFiveAttempts() throws Exception {
-        MvcResult cartRes = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new AddToCartRequest(1L, 1))))
-                .andExpect(status().isOk())
-                .andReturn();
-        String cartToken = objectMapper.readTree(cartRes.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkout = new CheckoutRequest("Retry Tester", "retry@example.com", "20 Main St");
-        MvcResult orderRes = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkout)))
-                .andExpect(status().isCreated())
-                .andReturn();
-        JsonNode orderNode = objectMapper.readTree(orderRes.getResponse().getContentAsString());
+        Long productId = getAvailableProductIds(1).get(0);
+        JsonNode orderNode = createGuestOrder(productId, "Retry Tester", "retry@example.com", "20 Main St");
         String trackingNumber = orderNode.get("trackingNumber").asText();
         BigDecimal amount = new BigDecimal(orderNode.get("totalAmount").asText());
 
@@ -172,23 +222,9 @@ class ReviewFixesVerificationTest {
     @Test
     @DisplayName("Mismatched payment amount returns 422 Unprocessable Content")
     void shouldReturn422WhenPaymentAmountMismatchesOrderTotal() throws Exception {
-        MvcResult cartRes = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new AddToCartRequest(1L, 1))))
-                .andExpect(status().isOk())
-                .andReturn();
-        String cartToken = objectMapper.readTree(cartRes.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkout = new CheckoutRequest("Mismatch Tester", "mismatch@example.com", "30 Main St");
-        MvcResult orderRes = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkout)))
-                .andExpect(status().isCreated())
-                .andReturn();
-        String trackingNumber = objectMapper.readTree(orderRes.getResponse().getContentAsString())
-                .get("trackingNumber")
-                .asText();
+        Long productId = getAvailableProductIds(1).get(0);
+        JsonNode orderNode = createGuestOrder(productId, "Mismatch Tester", "mismatch@example.com", "30 Main St");
+        String trackingNumber = orderNode.get("trackingNumber").asText();
 
         PaymentRequest wrongAmountRequest = PaymentRequest.builder()
                 .paymentMethod(PaymentMethod.CREDIT_CARD)
@@ -209,8 +245,9 @@ class ReviewFixesVerificationTest {
     @DisplayName("Deleting a category that still contains products returns 409 Conflict")
     void shouldReturn409ConflictWhenDeletingCategoryWithProducts() throws Exception {
         String adminToken = obtainAdminToken();
+        Long categoryWithProductsId = findCategoryIdWithProducts();
 
-        mockMvc.perform(delete("/api/categories/1")
+        mockMvc.perform(delete("/api/categories/" + categoryWithProductsId)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isConflict());
     }
@@ -219,24 +256,9 @@ class ReviewFixesVerificationTest {
     @DisplayName("Skipping required order state transitions returns 409 Conflict")
     void shouldReturn409ConflictForInvalidOrderStateTransition() throws Exception {
         String adminToken = obtainAdminToken();
-
-        MvcResult cartRes = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new AddToCartRequest(1L, 1))))
-                .andExpect(status().isOk())
-                .andReturn();
-        String cartToken = objectMapper.readTree(cartRes.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkout = new CheckoutRequest("State Tester", "state@example.com", "40 Main St");
-        MvcResult orderRes = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkout)))
-                .andExpect(status().isCreated())
-                .andReturn();
-        String trackingNumber = objectMapper.readTree(orderRes.getResponse().getContentAsString())
-                .get("trackingNumber")
-                .asText();
+        Long productId = getAvailableProductIds(1).get(0);
+        JsonNode orderNode = createGuestOrder(productId, "State Tester", "state@example.com", "40 Main St");
+        String trackingNumber = orderNode.get("trackingNumber").asText();
 
         mockMvc.perform(patch("/api/orders/" + trackingNumber + "/status")
                         .header("Authorization", "Bearer " + adminToken)
