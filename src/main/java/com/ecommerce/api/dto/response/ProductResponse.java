@@ -1,11 +1,10 @@
 package com.ecommerce.api.dto.response;
 
 import com.ecommerce.api.entity.Product;
-import com.ecommerce.api.entity.ProductImage;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Response payload representing complete catalog product details, category info, and images.
@@ -21,20 +20,16 @@ public record ProductResponse(
         List<ProductImageResponse> images
 ) {
     public static ProductResponse fromEntity(Product product) {
-        List<ProductImageResponse> imageResponses = new ArrayList<>();
+        Objects.requireNonNull(product, "Product entity cannot be null");
 
-        if (product.getImages() != null) {
-            for (ProductImage image : product.getImages()) {
-                imageResponses.add(ProductImageResponse.fromEntity(image));
-            }
-        }
+        List<ProductImageResponse> imageResponses = product.getImages() == null
+                ? List.of()
+                : product.getImages().stream()
+                .map(ProductImageResponse::fromEntity)
+                .toList();
 
-        Long categoryId = null;
-        String categoryName = null;
-        if (product.getCategory() != null) {
-            categoryId = product.getCategory().getId();
-            categoryName = product.getCategory().getName();
-        }
+        Long categoryId = product.getCategory() != null ? product.getCategory().getId() : null;
+        String categoryName = product.getCategory() != null ? product.getCategory().getName() : null;
 
         return new ProductResponse(
                 product.getId(),
