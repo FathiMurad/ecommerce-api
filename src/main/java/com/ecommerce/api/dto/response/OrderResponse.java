@@ -7,7 +7,9 @@ import com.ecommerce.api.entity.enums.OrderStatus;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Response payload representing a complete customer order and its purchased line items.
@@ -24,8 +26,9 @@ public record OrderResponse(
         LocalDateTime createdAt
 ) {
     public static OrderResponse fromEntity(Order order) {
-        List<OrderItemResponse> itemResponses = new ArrayList<>();
+        Objects.requireNonNull(order, "Order entity cannot be null");
 
+        List<OrderItemResponse> itemResponses = new ArrayList<>();
         if (order.getItems() != null) {
             for (OrderItem item : order.getItems()) {
                 itemResponses.add(OrderItemResponse.fromEntity(item));
@@ -40,7 +43,7 @@ public record OrderResponse(
                 order.getShippingAddress(),
                 order.getStatus(),
                 order.getTotalAmount(),
-                itemResponses,
+                Collections.unmodifiableList(itemResponses),
                 order.getCreatedAt()
         );
     }
