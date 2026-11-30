@@ -46,6 +46,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class ReviewFixesVerificationTest {
 
+    private static final String AUTH_LOGIN_URL = "/api/auth/login";
+    private static final String AUTH_REGISTER_URL = "/api/auth/register";
+    private static final String PRODUCTS_URL = "/api/products";
+    private static final String CATEGORIES_URL = "/api/categories/";
+    private static final String CART_ITEMS_URL = "/api/cart/items";
+    private static final String ORDERS_URL = "/api/orders/";
+    private static final String ORDERS_CHECKOUT_URL = "/api/orders/checkout";
+    private static final String PAYMENTS_ORDERS_URL = "/api/payments/orders/";
+
+    private static final String HEADER_AUTHORIZATION = "Authorization";
+    private static final String HEADER_CART_TOKEN = "X-Cart-Token";
+    private static final String BEARER_PREFIX = "Bearer ";
+
+    private static final String FIELD_TOKEN = "token";
+    private static final String FIELD_CART_TOKEN = "cartToken";
+    private static final String FIELD_TRACKING_NUMBER = "trackingNumber";
+    private static final String FIELD_TOTAL_AMOUNT = "totalAmount";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -63,17 +81,17 @@ class ReviewFixesVerificationTest {
                 .password(adminPassword)
                 .build();
 
-        MvcResult result = mockMvc.perform(post("/api/auth/login")
+        MvcResult result = mockMvc.perform(post(AUTH_LOGIN_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isOk())
                 .andReturn();
 
-        return objectMapper.readTree(result.getResponse().getContentAsString()).get("token").asText();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get(FIELD_TOKEN).asText();
     }
 
     private List<Long> getAvailableProductIds(int count) throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/products")
+        MvcResult result = mockMvc.perform(get(PRODUCTS_URL)
                         .param("size", String.valueOf(Math.max(count, 10))))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -93,7 +111,7 @@ class ReviewFixesVerificationTest {
     }
 
     private Long findCategoryIdWithProducts() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/products")
+        MvcResult result = mockMvc.perform(get(PRODUCTS_URL)
                         .param("size", "1"))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -104,16 +122,18 @@ class ReviewFixesVerificationTest {
     }
 
     private JsonNode createGuestOrder(Long productId, String name, String email, String address) throws Exception {
-        MvcResult cartRes = mockMvc.perform(post("/api/cart/items")
+        MvcResult cartRes = mockMvc.perform(post(CART_ITEMS_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new AddToCartRequest(productId, 1))))
                 .andExpect(status().isOk())
                 .andReturn();
-        String cartToken = objectMapper.readTree(cartRes.getResponse().getContentAsString()).get("cartToken").asText();
+        String cartToken = objectMapper.readTree(cartRes.getResponse().getContentAsString())
+                .get(FIELD_CART_TOKEN)
+                .asText();
 
         CheckoutRequest checkout = new CheckoutRequest(name, email, address);
-        MvcResult orderRes = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
+        MvcResult orderRes = mockMvc.perform(post(ORDERS_CHECKOUT_URL)
+                        .header(HEADER_CART_TOKEN, cartToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(checkout)))
                 .andExpect(status().isCreated())
@@ -136,35 +156,35 @@ class ReviewFixesVerificationTest {
                 .password("Password@123")
                 .build();
 
-        MvcResult regRes = mockMvc.perform(post("/api/auth/register")
+        MvcResult regRes = mockMvc.perform(post(AUTH_REGISTER_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(register)))
                 .andExpect(status().isCreated())
                 .andReturn();
-        String userToken = objectMapper.readTree(regRes.getResponse().getContentAsString()).get("token").asText();
+        String userToken = objectMapper.readTree(regRes.getResponse().getContentAsString()).get(FIELD_TOKEN).asText();
 
         // 1. User adds first product to their authenticated cart
-        mockMvc.perform(post("/api/cart/items")
-                        .header("Authorization", "Bearer " + userToken)
+        mockMvc.perform(post(CART_ITEMS_URL)
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + userToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new AddToCartRequest(firstProductId, 1))))
                 .andExpect(status().isOk());
 
         // 2. Guest adds second product to an anonymous cart
-        MvcResult guestCartRes = mockMvc.perform(post("/api/cart/items")
+        MvcResult guestCartRes = mockMvc.perform(post(CART_ITEMS_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new AddToCartRequest(secondProductId, 2))))
                 .andExpect(status().isOk())
                 .andReturn();
         String guestCartToken = objectMapper.readTree(guestCartRes.getResponse().getContentAsString())
-                .get("cartToken")
+                .get(FIELD_CART_TOKEN)
                 .asText();
 
         // 3. Authenticated user checks out passing X-Cart-Token -> Both products must be in the order!
         CheckoutRequest checkout = new CheckoutRequest("Merge Tester", "merge.checkout@example.com", "10 Main St");
-        mockMvc.perform(post("/api/orders/checkout")
-                        .header("Authorization", "Bearer " + userToken)
-                        .header("X-Cart-Token", guestCartToken)
+        mockMvc.perform(post(ORDERS_CHECKOUT_URL)
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + userToken)
+                        .header(HEADER_CART_TOKEN, guestCartToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(checkout)))
                 .andExpect(status().isCreated())
@@ -176,8 +196,8 @@ class ReviewFixesVerificationTest {
     void shouldKeepOrderPendingOnDeclineAndBlockAfterFiveAttempts() throws Exception {
         Long productId = getAvailableProductIds(1).get(0);
         JsonNode orderNode = createGuestOrder(productId, "Retry Tester", "retry@example.com", "20 Main St");
-        String trackingNumber = orderNode.get("trackingNumber").asText();
-        BigDecimal amount = new BigDecimal(orderNode.get("totalAmount").asText());
+        String trackingNumber = orderNode.get(FIELD_TRACKING_NUMBER).asText();
+        BigDecimal amount = new BigDecimal(orderNode.get(FIELD_TOTAL_AMOUNT).asText());
 
         PaymentRequest declinedRequest = PaymentRequest.builder()
                 .paymentMethod(PaymentMethod.CREDIT_CARD)
@@ -190,30 +210,30 @@ class ReviewFixesVerificationTest {
 
         // Attempts 1..4 return 200 with FAILED payment status, order stays PENDING
         for (int attempt = 1; attempt <= 4; attempt++) {
-            mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+            mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(declinedRequest)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("FAILED"));
 
-            mockMvc.perform(get("/api/orders/" + trackingNumber))
+            mockMvc.perform(get(ORDERS_URL + trackingNumber))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("PENDING"));
         }
 
         // 5th attempt returns 200 with FAILED payment status and automatically cancels the order
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(declinedRequest)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("FAILED"));
 
-        mockMvc.perform(get("/api/orders/" + trackingNumber))
+        mockMvc.perform(get(ORDERS_URL + trackingNumber))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         // 6th attempt must be rejected with 409 Conflict
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(declinedRequest)))
                 .andExpect(status().isConflict());
@@ -224,7 +244,7 @@ class ReviewFixesVerificationTest {
     void shouldReturn422WhenPaymentAmountMismatchesOrderTotal() throws Exception {
         Long productId = getAvailableProductIds(1).get(0);
         JsonNode orderNode = createGuestOrder(productId, "Mismatch Tester", "mismatch@example.com", "30 Main St");
-        String trackingNumber = orderNode.get("trackingNumber").asText();
+        String trackingNumber = orderNode.get(FIELD_TRACKING_NUMBER).asText();
 
         PaymentRequest wrongAmountRequest = PaymentRequest.builder()
                 .paymentMethod(PaymentMethod.CREDIT_CARD)
@@ -235,7 +255,7 @@ class ReviewFixesVerificationTest {
                 .cvv("123")
                 .build();
 
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(wrongAmountRequest)))
                 .andExpect(status().is(422));
@@ -247,8 +267,8 @@ class ReviewFixesVerificationTest {
         String adminToken = obtainAdminToken();
         Long categoryWithProductsId = findCategoryIdWithProducts();
 
-        mockMvc.perform(delete("/api/categories/" + categoryWithProductsId)
-                        .header("Authorization", "Bearer " + adminToken))
+        mockMvc.perform(delete(CATEGORIES_URL + categoryWithProductsId)
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken))
                 .andExpect(status().isConflict());
     }
 
@@ -258,10 +278,10 @@ class ReviewFixesVerificationTest {
         String adminToken = obtainAdminToken();
         Long productId = getAvailableProductIds(1).get(0);
         JsonNode orderNode = createGuestOrder(productId, "State Tester", "state@example.com", "40 Main St");
-        String trackingNumber = orderNode.get("trackingNumber").asText();
+        String trackingNumber = orderNode.get(FIELD_TRACKING_NUMBER).asText();
 
-        mockMvc.perform(patch("/api/orders/" + trackingNumber + "/status")
-                        .header("Authorization", "Bearer " + adminToken)
+        mockMvc.perform(patch(ORDERS_URL + trackingNumber + "/status")
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new UpdateOrderStatusRequest(OrderStatus.SHIPPED))))
                 .andExpect(status().isConflict());
