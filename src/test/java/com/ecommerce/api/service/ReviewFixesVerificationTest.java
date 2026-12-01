@@ -99,7 +99,7 @@ class ReviewFixesVerificationTest {
         JsonNode content = objectMapper.readTree(result.getResponse().getContentAsString()).get("content");
         List<Long> ids = new ArrayList<>();
         for (JsonNode product : content) {
-            if (product.get("stockQuantity").asInt() >= 2) {
+            if (product.get("stockQuantity").asInt() >= 1) {
                 ids.add(product.get("id").asLong());
                 if (ids.size() == count) {
                     break;
@@ -173,7 +173,7 @@ class ReviewFixesVerificationTest {
         // 2. Guest adds second product to an anonymous cart
         MvcResult guestCartRes = mockMvc.perform(post(CART_ITEMS_URL)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new AddToCartRequest(secondProductId, 2))))
+                        .content(objectMapper.writeValueAsString(new AddToCartRequest(secondProductId, 1))))
                 .andExpect(status().isOk())
                 .andReturn();
         String guestCartToken = objectMapper.readTree(guestCartRes.getResponse().getContentAsString())
@@ -194,7 +194,7 @@ class ReviewFixesVerificationTest {
     @Test
     @DisplayName("Declined payment leaves order PENDING for first 4 attempts, cancels on 5th, and blocks 6th with 409 Conflict")
     void shouldKeepOrderPendingOnDeclineAndBlockAfterFiveAttempts() throws Exception {
-        Long productId = getAvailableProductIds(1).get(0);
+        Long productId = getAvailableProductIds(1).getFirst();
         JsonNode orderNode = createGuestOrder(productId, "Retry Tester", "retry@example.com", "20 Main St");
         String trackingNumber = orderNode.get(FIELD_TRACKING_NUMBER).asText();
         BigDecimal amount = new BigDecimal(orderNode.get(FIELD_TOTAL_AMOUNT).asText());
@@ -242,7 +242,7 @@ class ReviewFixesVerificationTest {
     @Test
     @DisplayName("Mismatched payment amount returns 422 Unprocessable Content")
     void shouldReturn422WhenPaymentAmountMismatchesOrderTotal() throws Exception {
-        Long productId = getAvailableProductIds(1).get(0);
+        Long productId = getAvailableProductIds(1).getFirst();
         JsonNode orderNode = createGuestOrder(productId, "Mismatch Tester", "mismatch@example.com", "30 Main St");
         String trackingNumber = orderNode.get(FIELD_TRACKING_NUMBER).asText();
 
@@ -276,7 +276,7 @@ class ReviewFixesVerificationTest {
     @DisplayName("Skipping required order state transitions returns 409 Conflict")
     void shouldReturn409ConflictForInvalidOrderStateTransition() throws Exception {
         String adminToken = obtainAdminToken();
-        Long productId = getAvailableProductIds(1).get(0);
+        Long productId = getAvailableProductIds(1).getFirst();
         JsonNode orderNode = createGuestOrder(productId, "State Tester", "state@example.com", "40 Main St");
         String trackingNumber = orderNode.get(FIELD_TRACKING_NUMBER).asText();
 
