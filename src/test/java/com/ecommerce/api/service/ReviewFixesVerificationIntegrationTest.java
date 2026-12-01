@@ -44,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
-class ReviewFixesVerificationTest {
+class ReviewFixesVerificationIntegrationTest {
 
     private static final String AUTH_LOGIN_URL = "/api/auth/login";
     private static final String AUTH_REGISTER_URL = "/api/auth/register";
