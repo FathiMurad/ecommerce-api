@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -41,6 +40,8 @@ class CartQuantityOverflowTest {
     @DisplayName("Should reject addition when existing quantity plus request quantity overflows integer limit")
     void shouldThrowInsufficientStockWhenQuantityAdditionOverflowsInteger() {
         Long productId = 1L;
+        String guestToken = "guest-token";
+
         Product product = Product.builder()
                 .id(productId)
                 .name("Test Product")
@@ -61,14 +62,14 @@ class CartQuantityOverflowTest {
                 .build();
         cart.getItems().add(existingItem);
 
-        when(cartResolver.findGuest(any())).thenReturn(Optional.of(cart));
+        when(cartResolver.findGuest(guestToken)).thenReturn(Optional.of(cart));
         when(productRepository.getWithImagesOrThrow(productId)).thenReturn(product);
 
-        AddToCartRequest maliciousRequest = new AddToCartRequest(productId, Integer.MAX_VALUE);
+        AddToCartRequest overflowRequest = new AddToCartRequest(productId, Integer.MAX_VALUE);
 
         assertThrows(
                 InsufficientStockException.class,
-                () -> cartService.addToCart(null, "guest-token", maliciousRequest)
+                () -> cartService.addToCart(null, guestToken, overflowRequest)
         );
     }
 }
