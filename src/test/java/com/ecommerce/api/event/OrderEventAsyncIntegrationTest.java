@@ -2,8 +2,11 @@ package com.ecommerce.api.event;
 
 import com.ecommerce.api.dto.request.AddToCartRequest;
 import com.ecommerce.api.dto.request.CheckoutRequest;
+import com.ecommerce.api.repository.OrderRepository;
+import com.ecommerce.api.repository.ProductRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,11 +38,38 @@ class OrderEventAsyncIntegrationTest {
     @Autowired
     private OrderEventListener orderEventListener;
 
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private ProductRepository productRepository;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private String createdTrackingNumber;
+    private Long usedProductId;
 
     @BeforeEach
     void setUp() {
         orderEventListener.reset(1);
+        createdTrackingNumber = null;
+        usedProductId = null;
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (createdTrackingNumber != null) {
+            try {
+                orderRepository.delete(orderRepository.getByTrackingNumberOrThrow(createdTrackingNumber));
+            } catch (com.ecommerce.api.exception.ResourceNotFoundException ignored) {
+            }
+        }
+        if (usedProductId != null) {
+            productRepository.findById(usedProductId).ifPresent(product -> {
+                product.setStockQuantity(product.getStockQuantity() + 1);
+                productRepository.save(product);
+            });
+        }
     }
 
     private Long findAvailableProductId() throws Exception {
@@ -60,10 +90,10 @@ class OrderEventAsyncIntegrationTest {
     @Test
     @DisplayName("Should dispatch OrderPlacedEvent after transaction commit and process on dedicated thread pool")
     void shouldDispatchAndProcessOrderPlacedEventAsynchronously() throws Exception {
-        Long productId = findAvailableProductId();
+        usedProductId = findAvailableProductId();
 
         // 1. Add available product to guest cart
-        AddToCartRequest addRequest = new AddToCartRequest(productId, 1);
+        AddToCartRequest addRequest = new AddToCartRequest(usedProductId, 1);
         MvcResult addResult = mockMvc.perform(post("/api/cart/items")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(addRequest)))
@@ -89,7 +119,7 @@ class OrderEventAsyncIntegrationTest {
                 .andReturn();
 
         JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
+        createdTrackingNumber = checkoutNode.get("trackingNumber").asText();
 
         // 3. Await asynchronous event listener execution deterministically without busy-waiting
         boolean completed = orderEventListener.getLatch().await(5, TimeUnit.SECONDS);
@@ -100,7 +130,7 @@ class OrderEventAsyncIntegrationTest {
 
         OrderPlacedEvent capturedEvent = orderEventListener.getLastProcessedEvent();
         assertThat(capturedEvent).isNotNull();
-        assertThat(capturedEvent.trackingNumber()).isEqualTo(trackingNumber);
+        assertThat(capturedEvent.trackingNumber()).isEqualTo(createdTrackingNumber);
         assertThat(capturedEvent.customerEmail()).isEqualTo("async.tester@example.com");
         assertThat(capturedEvent.customerName()).isEqualTo("Event Tester");
 
