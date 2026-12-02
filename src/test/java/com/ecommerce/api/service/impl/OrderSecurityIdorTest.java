@@ -27,6 +27,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class OrderSecurityIdorTest {
 
+    private static final String CUSTOMER_ORDER_TRACKING = "ORD-TEST123456";
+
     @Mock
     private OrderRepository orderRepository;
 
@@ -36,33 +38,35 @@ class OrderSecurityIdorTest {
     @InjectMocks
     private OrderServiceImpl orderService;
 
-    @Test
-    @DisplayName("User B must receive 404 (ResourceNotFoundException) when accessing User A's order to prevent IDOR oracle")
-    void shouldThrowNotFoundWhenUserAccessesAnotherUsersOrder() {
-        String trackingNumber = "ORD-TEST123456";
-        User owner = User.builder()
-                .id(1L)
-                .email("owner@test.com")
-                .role(Role.ROLE_CUSTOMER)
+    private User buildUser(Long id, String email, Role role) {
+        return User.builder()
+                .id(id)
+                .email(email)
+                .role(role)
                 .build();
-        User attacker = User.builder()
-                .id(2L)
-                .email("attacker@test.com")
-                .role(Role.ROLE_CUSTOMER)
-                .build();
+    }
 
-        Order order = Order.builder()
-                .id(10L)
+    private Order buildOrder(Long id, String trackingNumber, User owner) {
+        return Order.builder()
+                .id(id)
                 .trackingNumber(trackingNumber)
                 .user(owner)
                 .items(new ArrayList<>())
                 .build();
+    }
 
-        when(orderRepository.getByTrackingNumberOrThrow(trackingNumber)).thenReturn(order);
+    @Test
+    @DisplayName("User B must receive 404 (ResourceNotFoundException) when accessing User A's order to prevent IDOR oracle")
+    void shouldThrowNotFoundWhenUserAccessesAnotherUsersOrder() {
+        User owner = buildUser(1L, "owner@test.com", Role.ROLE_CUSTOMER);
+        User attacker = buildUser(2L, "attacker@test.com", Role.ROLE_CUSTOMER);
+        Order order = buildOrder(10L, CUSTOMER_ORDER_TRACKING, owner);
+
+        when(orderRepository.getByTrackingNumberOrThrow(CUSTOMER_ORDER_TRACKING)).thenReturn(order);
 
         assertThrows(
                 ResourceNotFoundException.class,
-                () -> orderService.getOrderByTrackingNumber(trackingNumber, attacker)
+                () -> orderService.getOrderByTrackingNumber(CUSTOMER_ORDER_TRACKING, attacker)
         );
 
         verify(orderAccessPolicy).assertCanAccess(order, attacker);
@@ -71,45 +75,25 @@ class OrderSecurityIdorTest {
     @Test
     @DisplayName("Admin must be allowed to access any user's order")
     void shouldAllowAdminToAccessAnyOrder() {
-        String trackingNumber = "ORD-TEST123456";
-        User owner = User.builder()
-                .id(1L)
-                .email("owner@test.com")
-                .role(Role.ROLE_CUSTOMER)
-                .build();
-        User admin = User.builder()
-                .id(99L)
-                .email("admin@test.com")
-                .role(Role.ROLE_ADMIN)
-                .build();
+        User owner = buildUser(1L, "owner@test.com", Role.ROLE_CUSTOMER);
+        User admin = buildUser(99L, "admin@test.com", Role.ROLE_ADMIN);
+        Order order = buildOrder(10L, CUSTOMER_ORDER_TRACKING, owner);
 
-        Order order = Order.builder()
-                .id(10L)
-                .trackingNumber(trackingNumber)
-                .user(owner)
-                .items(new ArrayList<>())
-                .build();
+        when(orderRepository.getByTrackingNumberOrThrow(CUSTOMER_ORDER_TRACKING)).thenReturn(order);
 
-        when(orderRepository.getByTrackingNumberOrThrow(trackingNumber)).thenReturn(order);
-
-        assertDoesNotThrow(() -> orderService.getOrderByTrackingNumber(trackingNumber, admin));
+        assertDoesNotThrow(() -> orderService.getOrderByTrackingNumber(CUSTOMER_ORDER_TRACKING, admin));
         verify(orderAccessPolicy).assertCanAccess(order, admin);
     }
 
     @Test
     @DisplayName("Guest should be allowed to access guest order via tracking number")
     void shouldAllowAccessToGuestOrder() {
-        String trackingNumber = "ORD-GUEST12345";
-        Order guestOrder = Order.builder()
-                .id(11L)
-                .trackingNumber(trackingNumber)
-                .user(null)
-                .items(new ArrayList<>())
-                .build();
+        String guestTrackingNumber = "ORD-GUEST12345";
+        Order guestOrder = buildOrder(11L, guestTrackingNumber, null);
 
-        when(orderRepository.getByTrackingNumberOrThrow(trackingNumber)).thenReturn(guestOrder);
+        when(orderRepository.getByTrackingNumberOrThrow(guestTrackingNumber)).thenReturn(guestOrder);
 
-        assertDoesNotThrow(() -> orderService.getOrderByTrackingNumber(trackingNumber, null));
+        assertDoesNotThrow(() -> orderService.getOrderByTrackingNumber(guestTrackingNumber, null));
         verify(orderAccessPolicy).assertCanAccess(guestOrder, null);
     }
 }
