@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -41,11 +42,28 @@ class OrderEventAsyncIntegrationTest {
         orderEventListener.reset(1);
     }
 
+    private Long findAvailableProductId() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/products")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode content = objectMapper.readTree(result.getResponse().getContentAsString()).get("content");
+        for (JsonNode product : content) {
+            if (product.get("stockQuantity").asInt() >= 1) {
+                return product.get("id").asLong();
+            }
+        }
+        throw new IllegalStateException("No product with available stock found in test database");
+    }
+
     @Test
     @DisplayName("Should dispatch OrderPlacedEvent after transaction commit and process on dedicated thread pool")
-    void testOrderPlacedEventDispatchedAndProcessedAsynchronously() throws Exception {
-        // 1. Add product #1 to guest cart
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 1);
+    void shouldDispatchAndProcessOrderPlacedEventAsynchronously() throws Exception {
+        Long productId = findAvailableProductId();
+
+        // 1. Add available product to guest cart
+        AddToCartRequest addRequest = new AddToCartRequest(productId, 1);
         MvcResult addResult = mockMvc.perform(post("/api/cart/items")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(addRequest)))
