@@ -1,12 +1,10 @@
-package com.ecommerce.api.controller;
+package com.ecommerce.api.commerce;
 
-import com.ecommerce.api.dto.request.AddToCartRequest;
 import com.ecommerce.api.dto.request.UpdateCartItemRequest;
 import com.ecommerce.api.entity.Cart;
-import com.ecommerce.api.entity.Product;
 import com.ecommerce.api.repository.CartRepository;
-import com.ecommerce.api.repository.ProductRepository;
 import com.ecommerce.api.scheduler.GuestCartCleanupJob;
+import com.ecommerce.api.util.IntegrationTestSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -16,10 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,11 +27,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static com.ecommerce.api.util.IntegrationTestSupport.HEADER_CART_TOKEN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -50,8 +46,6 @@ class GuestCartLifecycleIntegrationTest {
 
     private static final String CART_URL = "/api/cart";
     private static final String CART_ITEMS_URL = "/api/cart/items";
-    private static final String HEADER_CART_TOKEN = "X-Cart-Token";
-    private static final String FIELD_CART_TOKEN = "cartToken";
 
     @Autowired
     private MockMvc mockMvc;
@@ -60,13 +54,13 @@ class GuestCartLifecycleIntegrationTest {
     private CartRepository cartRepository;
 
     @Autowired
-    private ProductRepository productRepository;
-
-    @Autowired
     private GuestCartCleanupJob guestCartCleanupJob;
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private IntegrationTestSupport testSupport;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -83,31 +77,6 @@ class GuestCartLifecycleIntegrationTest {
             cartRepository.findByCartTokenWithItems(nonTransactionalCartToken)
                     .ifPresent(cartRepository::delete);
         }
-    }
-
-    private Long resolveProductWithMinimumStock(int minStock) {
-        return productRepository.findByStockQuantityGreaterThan(minStock - 1, PageRequest.of(0, 1))
-                .stream()
-                .findFirst()
-                .map(Product::getId)
-                .orElseThrow(() -> new IllegalStateException("No product found with stock >= " + minStock));
-    }
-
-    private String createGuestCartWithProduct(Long productId, String clientIp) throws Exception {
-        AddToCartRequest addRequest = new AddToCartRequest(productId, 1);
-        MvcResult result = mockMvc.perform(post(CART_ITEMS_URL)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest))
-                        .with(req -> {
-                            req.setRemoteAddr(clientIp);
-                            return req;
-                        }))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        return objectMapper.readTree(result.getResponse().getContentAsString())
-                .path(FIELD_CART_TOKEN)
-                .asText();
     }
 
     private void backdateCartUpdatedAt(String cartToken, LocalDateTime updatedAt) {
@@ -139,7 +108,7 @@ class GuestCartLifecycleIntegrationTest {
     @Test
     @DisplayName("Anonymous removeCartItem and clearCart without existing cart do not insert into DB")
     void shouldNotInsertDatabaseRowWhenAnonymousRemovesOrClearsWithoutCart() throws Exception {
-        Long productId = resolveProductWithMinimumStock(1);
+        Long productId = testSupport.resolveProductWithMinimumStock(1);
         long cartsBefore = cartRepository.count();
 
         mockMvc.perform(delete(CART_ITEMS_URL + "/" + productId))
@@ -156,10 +125,10 @@ class GuestCartLifecycleIntegrationTest {
     @Test
     @DisplayName("GuestCartCleanupJob deletes abandoned guest carts older than 30 days while preserving active ones")
     void shouldDeleteOnlyExpiredGuestCartsDuringScheduledCleanup() throws Exception {
-        Long productId = resolveProductWithMinimumStock(1);
+        Long productId = testSupport.resolveProductWithMinimumStock(1);
 
-        String oldCartToken = createGuestCartWithProduct(productId, "192.168.170.1");
-        String recentCartToken = createGuestCartWithProduct(productId, "192.168.170.2");
+        String oldCartToken = testSupport.createGuestCartWithItem(mockMvc, productId, 1, "192.168.170.1");
+        String recentCartToken = testSupport.createGuestCartWithItem(mockMvc, productId, 1, "192.168.170.2");
 
         backdateCartUpdatedAt(oldCartToken, LocalDateTime.now().minusDays(31));
 
@@ -174,8 +143,8 @@ class GuestCartLifecycleIntegrationTest {
     @Test
     @DisplayName("GuestCartCleanupJob preserves an older guest cart after recent cart item activity refreshes updatedAt")
     void shouldPreserveOldGuestCartAfterRecentActivityRefreshesUpdatedAt() throws Exception {
-        Long productId = resolveProductWithMinimumStock(2);
-        String cartToken = createGuestCartWithProduct(productId, "192.168.175.1");
+        Long productId = testSupport.resolveProductWithMinimumStock(2);
+        String cartToken = testSupport.createGuestCartWithItem(mockMvc, productId, 1, "192.168.175.1");
 
         LocalDateTime thirtyOneDaysAgo = LocalDateTime.now().minusDays(31);
         backdateCartUpdatedAt(cartToken, thirtyOneDaysAgo);
@@ -204,8 +173,8 @@ class GuestCartLifecycleIntegrationTest {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @DisplayName("Concurrent GET /api/cart requests with the same X-Cart-Token both succeed with 200 OK without version conflicts")
     void shouldNotCauseVersionConflictWhenConcurrentRequestsReadSameGuestCart() throws Exception {
-        Long productId = resolveProductWithMinimumStock(1);
-        nonTransactionalCartToken = createGuestCartWithProduct(productId, "192.168.180.1");
+        Long productId = testSupport.resolveProductWithMinimumStock(1);
+        nonTransactionalCartToken = testSupport.createGuestCartWithItem(mockMvc, productId, 1, "192.168.180.1");
 
         int threads = 2;
         CountDownLatch readyLatch = new CountDownLatch(threads);

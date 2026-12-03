@@ -1,6 +1,5 @@
-package com.ecommerce.api.controller;
+package com.ecommerce.api.commerce;
 
-import com.ecommerce.api.dto.request.AddToCartRequest;
 import com.ecommerce.api.dto.request.CheckoutRequest;
 import com.ecommerce.api.dto.request.PaymentRequest;
 import com.ecommerce.api.entity.Category;
@@ -14,6 +13,7 @@ import com.ecommerce.api.repository.CategoryRepository;
 import com.ecommerce.api.repository.OrderRepository;
 import com.ecommerce.api.repository.PaymentRepository;
 import com.ecommerce.api.repository.ProductRepository;
+import com.ecommerce.api.util.IntegrationTestSupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -41,6 +41,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static com.ecommerce.api.util.IntegrationTestSupport.HEADER_CART_TOKEN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -52,14 +53,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class ConcurrencyIntegrationTest {
 
-    private static final String CART_ITEMS_URL = "/api/cart/items";
     private static final String ORDERS_CHECKOUT_URL = "/api/orders/checkout";
     private static final String PAYMENTS_ORDERS_URL = "/api/payments/orders/";
 
-    private static final String HEADER_CART_TOKEN = "X-Cart-Token";
-
     private static final String FIELD_ID = "id";
-    private static final String FIELD_CART_TOKEN = "cartToken";
     private static final String FIELD_TRACKING_NUMBER = "trackingNumber";
     private static final String FIELD_TOTAL_AMOUNT = "totalAmount";
 
@@ -80,6 +77,9 @@ class ConcurrencyIntegrationTest {
 
     @Autowired
     private PaymentRepository paymentRepository;
+
+    @Autowired
+    private IntegrationTestSupport testSupport;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -133,21 +133,8 @@ class ConcurrencyIntegrationTest {
         return saved;
     }
 
-    private String createGuestCartWithItem(Long productId, String clientIp) throws Exception {
-        AddToCartRequest addRequest = new AddToCartRequest(productId, 1);
-        MvcResult addResult = mockMvc.perform(post(CART_ITEMS_URL)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest))
-                        .with(request -> {
-                            request.setRemoteAddr(clientIp);
-                            return request;
-                        }))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString())
-                .path(FIELD_CART_TOKEN)
-                .asText();
+    private String createTrackedGuestCart(Long productId, String clientIp) throws Exception {
+        String cartToken = testSupport.createGuestCartWithItem(mockMvc, productId, 1, clientIp);
         createdCartTokens.add(cartToken);
         return cartToken;
     }
@@ -203,7 +190,7 @@ class ConcurrencyIntegrationTest {
 
         List<String> cartTokens = new ArrayList<>();
         for (int i = 0; i < concurrentUsers; i++) {
-            cartTokens.add(createGuestCartWithItem(productId, "192.168.100." + i));
+            cartTokens.add(createTrackedGuestCart(productId, "192.168.100." + i));
         }
 
         AtomicInteger successCount = new AtomicInteger();
@@ -261,7 +248,7 @@ class ConcurrencyIntegrationTest {
         Long productId = product.getId();
         long ordersBefore = orderRepository.count();
 
-        String cartToken = createGuestCartWithItem(productId, "192.168.150.1");
+        String cartToken = createTrackedGuestCart(productId, "192.168.150.1");
         String raceEmail = "doubleclick-" + UUID.randomUUID() + "@example.com";
 
         AtomicInteger createdCount = new AtomicInteger();
@@ -325,7 +312,7 @@ class ConcurrencyIntegrationTest {
                 5
         );
 
-        String cartToken = createGuestCartWithItem(product.getId(), "192.168.160.1");
+        String cartToken = createTrackedGuestCart(product.getId(), "192.168.160.1");
 
         CheckoutRequest checkoutRequest = new CheckoutRequest(
                 "Concurrent Payer",
