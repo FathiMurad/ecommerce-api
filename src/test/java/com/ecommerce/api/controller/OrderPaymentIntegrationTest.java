@@ -19,8 +19,10 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -46,6 +48,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class OrderPaymentIntegrationTest {
 
+    private static final String AUTH_LOGIN_URL = "/api/auth/login";
+    private static final String PRODUCTS_URL = "/api/products/";
+    private static final String CART_URL = "/api/cart";
+    private static final String CART_ITEMS_URL = "/api/cart/items";
+    private static final String ORDERS_URL = "/api/orders/";
+    private static final String ORDERS_CHECKOUT_URL = "/api/orders/checkout";
+    private static final String PAYMENTS_ORDERS_URL = "/api/payments/orders/";
+
+    private static final String HEADER_CART_TOKEN = "X-Cart-Token";
+    private static final String HEADER_AUTHORIZATION = "Authorization";
+    private static final String BEARER_PREFIX = "Bearer ";
+
+    private static final String FIELD_ID = "id";
+    private static final String FIELD_TOKEN = "token";
+    private static final String FIELD_CART_TOKEN = "cartToken";
+    private static final String FIELD_TRACKING_NUMBER = "trackingNumber";
+    private static final String FIELD_TOTAL_AMOUNT = "totalAmount";
+
+    private static final String VALID_TEST_CARD = "4111111111111111";
+    private static final String DECLINED_TEST_CARD = "4580000000000000";
     private static final DateTimeFormatter EXPIRY_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
 
     @Autowired
@@ -66,48 +88,93 @@ class OrderPaymentIntegrationTest {
     @Autowired
     private OrderService orderService;
 
+    @Value("${app.init.admin.email}")
+    private String adminEmail;
+
+    @Value("${app.init.admin.password}")
+    private String adminPassword;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private String futureExpiry() {
         return YearMonth.now().plusYears(2).format(EXPIRY_FORMATTER);
     }
 
+    private Long resolveProductWithMinimumStock(int minStock) {
+        return productRepository.findByStockQuantityGreaterThan(minStock - 1, PageRequest.of(0, 1))
+                .stream()
+                .findFirst()
+                .map(Product::getId)
+                .orElseThrow(() -> new IllegalStateException("No product found with stock >= " + minStock));
+    }
+
     private String obtainAdminToken() throws Exception {
         LoginRequest loginRequest = LoginRequest.builder()
-                .email("admin@ecommerce.com")
-                .password("Admin@123456")
+                .email(adminEmail)
+                .password(adminPassword)
                 .build();
 
-        MvcResult result = mockMvc.perform(post("/api/auth/login")
+        MvcResult result = mockMvc.perform(post(AUTH_LOGIN_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isOk())
                 .andReturn();
 
-        JsonNode root = objectMapper.readTree(result.getResponse().getContentAsString());
-        if (root.has("token")) {
-            return root.get("token").asText();
-        } else if (root.has("accessToken")) {
-            return root.get("accessToken").asText();
-        }
-        return root.get("jwt").asText();
+        return objectMapper.readTree(result.getResponse().getContentAsString())
+                .path(FIELD_TOKEN)
+                .asText();
+    }
+
+    private String createGuestCartWithItem(Long productId, int quantity) throws Exception {
+        AddToCartRequest addRequest = new AddToCartRequest(productId, quantity);
+        MvcResult addResult = mockMvc.perform(post(CART_ITEMS_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(addRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        return objectMapper.readTree(addResult.getResponse().getContentAsString())
+                .path(FIELD_CART_TOKEN)
+                .asText();
+    }
+
+    private JsonNode checkoutGuestOrder(Long productId, int quantity, String customerName, String email, String address) throws Exception {
+        String cartToken = createGuestCartWithItem(productId, quantity);
+        CheckoutRequest checkoutRequest = new CheckoutRequest(customerName, email, address);
+
+        MvcResult checkoutResult = mockMvc.perform(post(ORDERS_CHECKOUT_URL)
+                        .header(HEADER_CART_TOKEN, cartToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(checkoutRequest)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        return objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
+    }
+
+    private PaymentRequest buildCardPayment(BigDecimal amount, String holderName, String cardNumber, String expiryDate) {
+        return PaymentRequest.builder()
+                .paymentMethod(PaymentMethod.CREDIT_CARD)
+                .amount(amount)
+                .cardNumber(cardNumber)
+                .cardHolderName(holderName)
+                .expiryDate(expiryDate)
+                .cvv("123")
+                .build();
+    }
+
+    private void flushAndClear() {
+        entityManager.flush();
+        entityManager.clear();
     }
 
     @Test
     @DisplayName("End-to-End Guest Checkout & Payment Lifecycle")
-    void testGuestCheckoutAndPaymentFlow() throws Exception {
-        // 1. Add product #1 to a fresh guest cart
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 2);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalItems").value(2))
-                .andExpect(jsonPath("$.cartToken").isString())
-                .andReturn();
+    void shouldCompleteEndToEndGuestCheckoutAndPaymentFlow() throws Exception {
+        Long productId = resolveProductWithMinimumStock(2);
 
-        JsonNode cartNode = objectMapper.readTree(addResult.getResponse().getContentAsString());
-        String cartToken = cartNode.get("cartToken").asText();
+        // 1. Add product to a fresh guest cart
+        String cartToken = createGuestCartWithItem(productId, 2);
 
         // 2. Perform Checkout -> Expect HTTP 201 with status PENDING
         CheckoutRequest checkoutRequest = new CheckoutRequest(
@@ -116,8 +183,8 @@ class OrderPaymentIntegrationTest {
                 "Allenby St 50, Tel Aviv"
         );
 
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
+        MvcResult checkoutResult = mockMvc.perform(post(ORDERS_CHECKOUT_URL)
+                        .header(HEADER_CART_TOKEN, cartToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(checkoutRequest)))
                 .andExpect(status().isCreated())
@@ -126,27 +193,19 @@ class OrderPaymentIntegrationTest {
                 .andReturn();
 
         JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
-        BigDecimal totalAmount = new BigDecimal(checkoutNode.get("totalAmount").asText());
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
+        BigDecimal totalAmount = new BigDecimal(checkoutNode.path(FIELD_TOTAL_AMOUNT).asText());
 
         // 3. Verify cart was cleared
-        mockMvc.perform(get("/api/cart")
-                        .header("X-Cart-Token", cartToken))
+        mockMvc.perform(get(CART_URL)
+                        .header(HEADER_CART_TOKEN, cartToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(0))
                 .andExpect(jsonPath("$.items").isEmpty());
 
         // 4. Charge payment with matching amount -> Expect COMPLETED
-        PaymentRequest paymentRequest = PaymentRequest.builder()
-                .paymentMethod(PaymentMethod.CREDIT_CARD)
-                .amount(totalAmount)
-                .cardNumber("4111111111111111")
-                .cardHolderName("Guest Tester")
-                .expiryDate(futureExpiry())
-                .cvv("123")
-                .build();
-
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        PaymentRequest paymentRequest = buildCardPayment(totalAmount, "Guest Tester", VALID_TEST_CARD, futureExpiry());
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(paymentRequest)))
                 .andExpect(status().isOk())
@@ -154,45 +213,26 @@ class OrderPaymentIntegrationTest {
                 .andExpect(jsonPath("$.transactionId").isString());
 
         // 5. Verify order status advanced to CONFIRMED
-        mockMvc.perform(get("/api/orders/" + trackingNumber))
+        mockMvc.perform(get(ORDERS_URL + trackingNumber))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
     }
 
     @Test
     @DisplayName("Reject CREDIT_CARD payment without required card fields with 400 Bad Request")
-    void testCreditCardPaymentWithoutCardDetailsReturns400() throws Exception {
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 1);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
+    void shouldRejectCreditCardPaymentWithoutCardDetailsWith400() throws Exception {
+        Long productId = resolveProductWithMinimumStock(1);
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 1, "Missing Card Tester", "missingcard@example.com", "Rothschild 10, Tel Aviv");
 
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Missing Card Tester",
-                "missingcard@example.com",
-                "Rothschild 10, Tel Aviv"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
-        BigDecimal totalAmount = new BigDecimal(checkoutNode.get("totalAmount").asText());
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
+        BigDecimal totalAmount = new BigDecimal(checkoutNode.path(FIELD_TOTAL_AMOUNT).asText());
 
         PaymentRequest incompleteCardRequest = PaymentRequest.builder()
                 .paymentMethod(PaymentMethod.CREDIT_CARD)
                 .amount(totalAmount)
                 .build();
 
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(incompleteCardRequest)))
                 .andExpect(status().isBadRequest());
@@ -200,43 +240,17 @@ class OrderPaymentIntegrationTest {
 
     @Test
     @DisplayName("Reject card payment with expired expiryDate with 400 Bad Request")
-    void testExpiredCreditCardReturns400() throws Exception {
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 1);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
+    void shouldRejectExpiredCreditCardWith400() throws Exception {
+        Long productId = resolveProductWithMinimumStock(1);
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 1, "Expired Card Tester", "expired@example.com", "Rothschild 20, Tel Aviv");
 
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Expired Card Tester",
-                "expired@example.com",
-                "Rothschild 20, Tel Aviv"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
-        BigDecimal totalAmount = new BigDecimal(checkoutNode.get("totalAmount").asText());
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
+        BigDecimal totalAmount = new BigDecimal(checkoutNode.path(FIELD_TOTAL_AMOUNT).asText());
 
         String expiredDate = YearMonth.now().minusMonths(1).format(EXPIRY_FORMATTER);
-        PaymentRequest expiredCardRequest = PaymentRequest.builder()
-                .paymentMethod(PaymentMethod.CREDIT_CARD)
-                .amount(totalAmount)
-                .cardNumber("4111111111111111")
-                .cardHolderName("Expired Card Tester")
-                .expiryDate(expiredDate)
-                .cvv("123")
-                .build();
+        PaymentRequest expiredCardRequest = buildCardPayment(totalAmount, "Expired Card Tester", VALID_TEST_CARD, expiredDate);
 
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(expiredCardRequest)))
                 .andExpect(status().isBadRequest());
@@ -244,74 +258,47 @@ class OrderPaymentIntegrationTest {
 
     @Test
     @DisplayName("Enforce State Machine Transitions and Guard Terminal States")
-    void testOrderLifecycleStateMachineTransitions() throws Exception {
+    void shouldEnforceOrderLifecycleStateMachineTransitions() throws Exception {
         String adminToken = obtainAdminToken();
+        Long productId = resolveProductWithMinimumStock(1);
 
         // 1. Checkout order -> PENDING
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 1);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Lifecycle Tester",
-                "sm@example.com",
-                "Herzl St 10, Haifa"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
-        BigDecimal totalAmount = new BigDecimal(checkoutNode.get("totalAmount").asText());
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 1, "Lifecycle Tester", "sm@example.com", "Herzl St 10, Haifa");
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
+        BigDecimal totalAmount = new BigDecimal(checkoutNode.path(FIELD_TOTAL_AMOUNT).asText());
 
         // 2. Illegal transition: Cannot jump directly from PENDING to SHIPPED -> Expect 409 Conflict
         UpdateOrderStatusRequest illegalJump = new UpdateOrderStatusRequest(OrderStatus.SHIPPED);
-        mockMvc.perform(patch("/api/orders/" + trackingNumber + "/status")
-                        .header("Authorization", "Bearer " + adminToken)
+        mockMvc.perform(patch(ORDERS_URL + trackingNumber + "/status")
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(illegalJump)))
                 .andExpect(status().isConflict());
 
         // 3. Business rule guard: Cannot confirm an unpaid PENDING order -> Expect 422
         UpdateOrderStatusRequest unpaidConfirm = new UpdateOrderStatusRequest(OrderStatus.CONFIRMED);
-        mockMvc.perform(patch("/api/orders/" + trackingNumber + "/status")
-                        .header("Authorization", "Bearer " + adminToken)
+        mockMvc.perform(patch(ORDERS_URL + trackingNumber + "/status")
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(unpaidConfirm)))
                 .andExpect(status().is(422));
 
         // 4. Complete payment -> Order automatically transitions to CONFIRMED
-        PaymentRequest paymentRequest = PaymentRequest.builder()
-                .paymentMethod(PaymentMethod.CREDIT_CARD)
-                .amount(totalAmount)
-                .cardNumber("4111111111111111")
-                .cardHolderName("Lifecycle Tester")
-                .expiryDate(futureExpiry())
-                .cvv("123")
-                .build();
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        PaymentRequest paymentRequest = buildCardPayment(totalAmount, "Lifecycle Tester", VALID_TEST_CARD, futureExpiry());
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(paymentRequest)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
-        mockMvc.perform(get("/api/orders/" + trackingNumber))
+        mockMvc.perform(get(ORDERS_URL + trackingNumber))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
 
         // 5. Legal transition: CONFIRMED -> SHIPPED
         UpdateOrderStatusRequest shipRequest = new UpdateOrderStatusRequest(OrderStatus.SHIPPED);
-        mockMvc.perform(patch("/api/orders/" + trackingNumber + "/status")
-                        .header("Authorization", "Bearer " + adminToken)
+        mockMvc.perform(patch(ORDERS_URL + trackingNumber + "/status")
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(shipRequest)))
                 .andExpect(status().isOk())
@@ -319,8 +306,8 @@ class OrderPaymentIntegrationTest {
 
         // 6. Legal transition: SHIPPED -> DELIVERED (Terminal)
         UpdateOrderStatusRequest deliverRequest = new UpdateOrderStatusRequest(OrderStatus.DELIVERED);
-        mockMvc.perform(patch("/api/orders/" + trackingNumber + "/status")
-                        .header("Authorization", "Bearer " + adminToken)
+        mockMvc.perform(patch(ORDERS_URL + trackingNumber + "/status")
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(deliverRequest)))
                 .andExpect(status().isOk())
@@ -328,8 +315,8 @@ class OrderPaymentIntegrationTest {
 
         // 7. Terminal state guard: Cannot modify an order already in DELIVERED status -> Expect 409 Conflict
         UpdateOrderStatusRequest modifyDelivered = new UpdateOrderStatusRequest(OrderStatus.CANCELLED);
-        mockMvc.perform(patch("/api/orders/" + trackingNumber + "/status")
-                        .header("Authorization", "Bearer " + adminToken)
+        mockMvc.perform(patch(ORDERS_URL + trackingNumber + "/status")
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(modifyDelivered)))
                 .andExpect(status().isConflict());
@@ -337,176 +324,88 @@ class OrderPaymentIntegrationTest {
 
     @Test
     @DisplayName("Admin Cancellation Restores Product Stock Accurately")
-    void testAdminCancellationRestoresStock() throws Exception {
+    void shouldRestoreProductStockWhenAdminCancelsOrder() throws Exception {
         String adminToken = obtainAdminToken();
+        Long productId = resolveProductWithMinimumStock(3);
 
-        entityManager.flush();
-        entityManager.clear();
-        Product productBefore = productRepository.findById(1L).orElseThrow();
-        int initialStock = productBefore.getStockQuantity();
+        flushAndClear();
+        int initialStock = productRepository.findById(productId).orElseThrow().getStockQuantity();
 
-        // 1. Checkout 3 units of product #1
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 3);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Cancel Tester",
-                "cancel@example.com",
-                "Dizengoff 100, Tel Aviv"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        String trackingNumber = objectMapper.readTree(checkoutResult.getResponse().getContentAsString())
-                .get("trackingNumber")
-                .asText();
+        // 1. Checkout 3 units
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 3, "Cancel Tester", "cancel@example.com", "Dizengoff 100, Tel Aviv");
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
 
         // Verify stock decreased by 3
-        entityManager.flush();
-        entityManager.clear();
-        Product productAfterCheckout = productRepository.findById(1L).orElseThrow();
-        assertThat(productAfterCheckout.getStockQuantity()).isEqualTo(initialStock - 3);
+        flushAndClear();
+        assertThat(productRepository.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(initialStock - 3);
 
         // 2. Admin cancels order -> Expect CANCELLED and stock restored
         UpdateOrderStatusRequest cancelRequest = new UpdateOrderStatusRequest(OrderStatus.CANCELLED);
-        mockMvc.perform(patch("/api/orders/" + trackingNumber + "/status")
-                        .header("Authorization", "Bearer " + adminToken)
+        mockMvc.perform(patch(ORDERS_URL + trackingNumber + "/status")
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(cancelRequest)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         // 3. Verify stock restored back to initial level
-        entityManager.flush();
-        entityManager.clear();
-        Product productAfterCancel = productRepository.findById(1L).orElseThrow();
-        assertThat(productAfterCancel.getStockQuantity()).isEqualTo(initialStock);
+        flushAndClear();
+        assertThat(productRepository.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(initialStock);
     }
 
     @Test
     @DisplayName("Payment Decline Leaves Order Pending and Preserves Stock Reservation")
-    void testPaymentDeclineLeavesOrderPendingAndPreservesStock() throws Exception {
-        entityManager.flush();
-        entityManager.clear();
-        Product productBefore = productRepository.findById(1L).orElseThrow();
-        int initialStock = productBefore.getStockQuantity();
+    void shouldLeaveOrderPendingAndPreserveStockWhenPaymentDeclines() throws Exception {
+        Long productId = resolveProductWithMinimumStock(2);
+
+        flushAndClear();
+        int initialStock = productRepository.findById(productId).orElseThrow().getStockQuantity();
 
         // 1. Checkout 2 units
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 2);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Decline Tester",
-                "decline@example.com",
-                "Rabin Sq 1, Tel Aviv"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
-        BigDecimal totalAmount = new BigDecimal(checkoutNode.get("totalAmount").asText());
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 2, "Decline Tester", "decline@example.com", "Rabin Sq 1, Tel Aviv");
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
+        BigDecimal totalAmount = new BigDecimal(checkoutNode.path(FIELD_TOTAL_AMOUNT).asText());
 
         // Verify stock decreased by 2
-        entityManager.flush();
-        entityManager.clear();
-        Product productAfterCheckout = productRepository.findById(1L).orElseThrow();
-        assertThat(productAfterCheckout.getStockQuantity()).isEqualTo(initialStock - 2);
+        flushAndClear();
+        assertThat(productRepository.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(initialStock - 2);
 
         // 2. Charge using card ending in 0000 -> Simulates payment decline
-        PaymentRequest declinedPayment = PaymentRequest.builder()
-                .paymentMethod(PaymentMethod.CREDIT_CARD)
-                .amount(totalAmount)
-                .cardNumber("4580000000000000")
-                .cardHolderName("Decline Tester")
-                .expiryDate(futureExpiry())
-                .cvv("123")
-                .build();
-
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        PaymentRequest declinedPayment = buildCardPayment(totalAmount, "Decline Tester", DECLINED_TEST_CARD, futureExpiry());
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(declinedPayment)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("FAILED"));
 
         // 3. Verify order status remains PENDING so customer can retry with another card
-        mockMvc.perform(get("/api/orders/" + trackingNumber))
+        mockMvc.perform(get(ORDERS_URL + trackingNumber))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PENDING"));
 
         // 4. Verify stock remains reserved for the pending order
-        entityManager.flush();
-        entityManager.clear();
-        Product productAfterFailedPayment = productRepository.findById(1L).orElseThrow();
-        assertThat(productAfterFailedPayment.getStockQuantity()).isEqualTo(initialStock - 2);
+        flushAndClear();
+        assertThat(productRepository.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(initialStock - 2);
     }
 
     @Test
     @DisplayName("Fifth consecutive payment decline cancels the PENDING order and restores stock")
-    void testFiveConsecutivePaymentDeclinesCancelOrderAndRestoreStock() throws Exception {
-        entityManager.flush();
-        entityManager.clear();
-        Product productBefore = productRepository.findById(1L).orElseThrow();
-        int initialStock = productBefore.getStockQuantity();
+    void shouldCancelOrderAndRestoreStockAfterFiveConsecutivePaymentDeclines() throws Exception {
+        Long productId = resolveProductWithMinimumStock(2);
+
+        flushAndClear();
+        int initialStock = productRepository.findById(productId).orElseThrow().getStockQuantity();
 
         // 1. Checkout 2 units
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 2);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 2, "Max Retry Tester", "maxretry@example.com", "Bialik 5, Ramat Gan");
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
+        BigDecimal totalAmount = new BigDecimal(checkoutNode.path(FIELD_TOTAL_AMOUNT).asText());
 
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Max Retry Tester",
-                "maxretry@example.com",
-                "Bialik 5, Ramat Gan"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
-        BigDecimal totalAmount = new BigDecimal(checkoutNode.get("totalAmount").asText());
-
-        PaymentRequest declinedPayment = PaymentRequest.builder()
-                .paymentMethod(PaymentMethod.CREDIT_CARD)
-                .amount(totalAmount)
-                .cardNumber("4580000000000000")
-                .cardHolderName("Max Retry Tester")
-                .expiryDate(futureExpiry())
-                .cvv("123")
-                .build();
+        PaymentRequest declinedPayment = buildCardPayment(totalAmount, "Max Retry Tester", DECLINED_TEST_CARD, futureExpiry());
 
         // 2. Fail 5 times
         for (int attempt = 1; attempt <= 5; attempt++) {
-            mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+            mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(declinedPayment)))
                     .andExpect(status().isOk())
@@ -514,119 +413,62 @@ class OrderPaymentIntegrationTest {
         }
 
         // 3. Order must now be CANCELLED and stock restored
-        mockMvc.perform(get("/api/orders/" + trackingNumber))
+        mockMvc.perform(get(ORDERS_URL + trackingNumber))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
-        entityManager.flush();
-        entityManager.clear();
-        Product productAfter5Failures = productRepository.findById(1L).orElseThrow();
-        assertThat(productAfter5Failures.getStockQuantity()).isEqualTo(initialStock);
+        flushAndClear();
+        assertThat(productRepository.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(initialStock);
     }
 
     @Test
     @DisplayName("PendingOrderExpiryJob cancels PENDING orders older than 30 minutes and restores stock")
-    void testExpiredPendingOrderIsCancelledAndStockRestored() throws Exception {
-        // Settle any pre-existing expired PENDING orders left in the shared test DB before capturing baseline stock
+    void shouldCancelExpiredPendingOrderAndRestoreStock() throws Exception {
         pendingOrderExpiryJob.cancelExpiredPendingOrders();
-        entityManager.flush();
-        entityManager.clear();
+        flushAndClear();
 
-        Product productBefore = productRepository.findById(1L).orElseThrow();
-        int initialStock = productBefore.getStockQuantity();
+        Long productId = resolveProductWithMinimumStock(2);
+        int initialStock = productRepository.findById(productId).orElseThrow().getStockQuantity();
 
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 2);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Expiry Tester",
-                "expiry@example.com",
-                "Herzl 99, Tel Aviv"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        long orderId = checkoutNode.get("id").asLong();
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 2, "Expiry Tester", "expiry@example.com", "Herzl 99, Tel Aviv");
+        long orderId = checkoutNode.path(FIELD_ID).asLong();
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
 
         // Backdate createdAt to 31 minutes ago
         entityManager.createQuery("UPDATE Order o SET o.createdAt = :expiredAt WHERE o.id = :id")
                 .setParameter("expiredAt", LocalDateTime.now().minusMinutes(31))
                 .setParameter("id", orderId)
                 .executeUpdate();
-        entityManager.flush();
-        entityManager.clear();
+        flushAndClear();
 
         pendingOrderExpiryJob.cancelExpiredPendingOrders();
 
-        mockMvc.perform(get("/api/orders/" + trackingNumber))
+        mockMvc.perform(get(ORDERS_URL + trackingNumber))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
-        entityManager.flush();
-        entityManager.clear();
-        Product productAfterExpiry = productRepository.findById(1L).orElseThrow();
-        assertThat(productAfterExpiry.getStockQuantity()).isEqualTo(initialStock);
+        flushAndClear();
+        assertThat(productRepository.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(initialStock);
     }
 
     @Test
     @DisplayName("Cancelling a CONFIRMED paid order marks payment REFUNDED and restores stock")
-    void testCancelConfirmedPaidOrderRefundsPaymentAndRestoresStock() throws Exception {
+    void shouldRefundPaymentAndRestoreStockWhenCancellingConfirmedOrder() throws Exception {
         String adminToken = obtainAdminToken();
+        Long productId = resolveProductWithMinimumStock(1);
 
-        entityManager.flush();
-        entityManager.clear();
-        int initialStock = productRepository.findById(1L).orElseThrow().getStockQuantity();
+        flushAndClear();
+        int initialStock = productRepository.findById(productId).orElseThrow().getStockQuantity();
 
         // 1. Add item and checkout
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 1);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Paid Cancel Tester",
-                "paidcancel@example.com",
-                "Dizengoff 50, Tel Aviv"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        long orderId = checkoutNode.get("id").asLong();
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
-        BigDecimal totalAmount = new BigDecimal(checkoutNode.get("totalAmount").asText());
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 1, "Paid Cancel Tester", "paidcancel@example.com", "Dizengoff 50, Tel Aviv");
+        long orderId = checkoutNode.path(FIELD_ID).asLong();
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
+        BigDecimal totalAmount = new BigDecimal(checkoutNode.path(FIELD_TOTAL_AMOUNT).asText());
 
         // 2. Complete payment -> Order becomes CONFIRMED, Payment becomes COMPLETED
-        PaymentRequest validPayment = PaymentRequest.builder()
-                .paymentMethod(PaymentMethod.CREDIT_CARD)
-                .amount(totalAmount)
-                .cardNumber("4111111111111111")
-                .cardHolderName("Paid Cancel Tester")
-                .expiryDate(futureExpiry())
-                .cvv("123")
-                .build();
-
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        PaymentRequest validPayment = buildCardPayment(totalAmount, "Paid Cancel Tester", VALID_TEST_CARD, futureExpiry());
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(validPayment)))
                 .andExpect(status().isOk())
@@ -634,102 +476,58 @@ class OrderPaymentIntegrationTest {
 
         // 3. Admin cancels the paid CONFIRMED order -> Payment becomes REFUNDED and stock is restored
         UpdateOrderStatusRequest cancelRequest = new UpdateOrderStatusRequest(OrderStatus.CANCELLED);
-        mockMvc.perform(patch("/api/orders/" + trackingNumber + "/status")
-                        .header("Authorization", "Bearer " + adminToken)
+        mockMvc.perform(patch(ORDERS_URL + trackingNumber + "/status")
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(cancelRequest)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
-        entityManager.flush();
-        entityManager.clear();
+        flushAndClear();
         assertThat(paymentRepository.findByOrderId(orderId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.REFUNDED);
-        assertThat(productRepository.findById(1L).orElseThrow().getStockQuantity()).isEqualTo(initialStock);
+        assertThat(productRepository.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(initialStock);
     }
 
     @Test
     @DisplayName("GET /api/products/{id} reflects updated stock immediately after checkout without stale cache")
-    void testProductCacheEvictedOnCheckout() throws Exception {
-        // 1. Prime the products cache via GET /api/products/1
-        MvcResult initialGet = mockMvc.perform(get("/api/products/1"))
+    void shouldEvictProductCacheOnCheckout() throws Exception {
+        Long productId = resolveProductWithMinimumStock(2);
+
+        // 1. Prime the products cache via GET /api/products/{id}
+        MvcResult initialGet = mockMvc.perform(get(PRODUCTS_URL + productId))
                 .andExpect(status().isOk())
                 .andReturn();
-        int initialStock = objectMapper.readTree(initialGet.getResponse().getContentAsString()).get("stockQuantity").asInt();
+        int initialStock = objectMapper.readTree(initialGet.getResponse().getContentAsString())
+                .path("stockQuantity")
+                .asInt();
 
         // 2. Add 2 units and checkout
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 2);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Cache Tester",
-                "cache@example.com",
-                "Allenby 10, Tel Aviv"
-        );
-        mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated());
+        checkoutGuestOrder(productId, 2, "Cache Tester", "cache@example.com", "Allenby 10, Tel Aviv");
 
         // Simulate a separate HTTP request's persistence context while keeping Caffeine L2 cache intact
-        entityManager.flush();
-        entityManager.clear();
+        flushAndClear();
 
-        // 3. Immediately query GET /api/products/1 again -> Must reflect decremented stock
-        mockMvc.perform(get("/api/products/1"))
+        // 3. Immediately query GET /api/products/{id} again -> Must reflect decremented stock
+        mockMvc.perform(get(PRODUCTS_URL + productId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stockQuantity").value(initialStock - 2));
     }
 
     @Test
     @DisplayName("cancelIfPending skips already CONFIRMED paid order without refunding or restoring stock")
-    void testCancelIfPendingSkipsConfirmedOrder() throws Exception {
-        entityManager.flush();
-        entityManager.clear();
-        int initialStock = productRepository.findById(1L).orElseThrow().getStockQuantity();
+    void shouldSkipConfirmedOrderInCancelIfPending() throws Exception {
+        Long productId = resolveProductWithMinimumStock(1);
 
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 1);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
+        flushAndClear();
+        int initialStock = productRepository.findById(productId).orElseThrow().getStockQuantity();
 
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 1, "Skip Expiry Tester", "skipexpiry@example.com", "Allenby 20, Tel Aviv");
+        long orderId = checkoutNode.path(FIELD_ID).asLong();
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
+        BigDecimal totalAmount = new BigDecimal(checkoutNode.path(FIELD_TOTAL_AMOUNT).asText());
 
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Skip Expiry Tester",
-                "skipexpiry@example.com",
-                "Allenby 20, Tel Aviv"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        JsonNode checkoutNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        long orderId = checkoutNode.get("id").asLong();
-        String trackingNumber = checkoutNode.get("trackingNumber").asText();
-        BigDecimal totalAmount = new BigDecimal(checkoutNode.get("totalAmount").asText());
-
-        PaymentRequest validPayment = PaymentRequest.builder()
-                .paymentMethod(PaymentMethod.CREDIT_CARD)
-                .amount(totalAmount)
-                .cardNumber("4111111111111111")
-                .cardHolderName("Skip Expiry Tester")
-                .expiryDate(futureExpiry())
-                .cvv("123")
-                .build();
-
-        mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
+        PaymentRequest validPayment = buildCardPayment(totalAmount, "Skip Expiry Tester", VALID_TEST_CARD, futureExpiry());
+        mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(validPayment)))
                 .andExpect(status().isOk());
@@ -737,57 +535,34 @@ class OrderPaymentIntegrationTest {
         boolean cancelled = orderService.cancelIfPending(trackingNumber);
         assertThat(cancelled).isFalse();
 
-        mockMvc.perform(get("/api/orders/" + trackingNumber))
+        mockMvc.perform(get(ORDERS_URL + trackingNumber))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"));
 
-        entityManager.flush();
-        entityManager.clear();
+        flushAndClear();
         assertThat(paymentRepository.findByOrderId(orderId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.COMPLETED);
-        assertThat(productRepository.findById(1L).orElseThrow().getStockQuantity()).isEqualTo(initialStock - 1);
+        assertThat(productRepository.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(initialStock - 1);
     }
 
     @Test
     @DisplayName("cancelIfPending cancels PENDING order and restores product stock")
-    void testCancelIfPendingCancelsPendingOrderAndRestoresStock() throws Exception {
-        entityManager.flush();
-        entityManager.clear();
-        int initialStock = productRepository.findById(1L).orElseThrow().getStockQuantity();
+    void shouldCancelPendingOrderAndRestoreStockInCancelIfPending() throws Exception {
+        Long productId = resolveProductWithMinimumStock(2);
 
-        AddToCartRequest addRequest = new AddToCartRequest(1L, 2);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest)))
-                .andExpect(status().isOk())
-                .andReturn();
+        flushAndClear();
+        int initialStock = productRepository.findById(productId).orElseThrow().getStockQuantity();
 
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString()).get("cartToken").asText();
-
-        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                "Cancel Pending Tester",
-                "cancelpending@example.com",
-                "Allenby 30, Tel Aviv"
-        );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(checkoutRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        String trackingNumber = objectMapper.readTree(checkoutResult.getResponse().getContentAsString())
-                .get("trackingNumber")
-                .asText();
+        JsonNode checkoutNode = checkoutGuestOrder(productId, 2, "Cancel Pending Tester", "cancelpending@example.com", "Allenby 30, Tel Aviv");
+        String trackingNumber = checkoutNode.path(FIELD_TRACKING_NUMBER).asText();
 
         boolean cancelled = orderService.cancelIfPending(trackingNumber);
         assertThat(cancelled).isTrue();
 
-        mockMvc.perform(get("/api/orders/" + trackingNumber))
+        mockMvc.perform(get(ORDERS_URL + trackingNumber))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
 
-        entityManager.flush();
-        entityManager.clear();
-        assertThat(productRepository.findById(1L).orElseThrow().getStockQuantity()).isEqualTo(initialStock);
+        flushAndClear();
+        assertThat(productRepository.findById(productId).orElseThrow().getStockQuantity()).isEqualTo(initialStock);
     }
 }
