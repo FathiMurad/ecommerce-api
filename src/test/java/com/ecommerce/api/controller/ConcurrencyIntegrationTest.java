@@ -16,6 +16,8 @@ import com.ecommerce.api.repository.PaymentRepository;
 import com.ecommerce.api.repository.ProductRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +52,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class ConcurrencyIntegrationTest {
 
+    private static final String CART_ITEMS_URL = "/api/cart/items";
+    private static final String ORDERS_CHECKOUT_URL = "/api/orders/checkout";
+    private static final String PAYMENTS_ORDERS_URL = "/api/payments/orders/";
+
+    private static final String HEADER_CART_TOKEN = "X-Cart-Token";
+
+    private static final String FIELD_ID = "id";
+    private static final String FIELD_CART_TOKEN = "cartToken";
+    private static final String FIELD_TRACKING_NUMBER = "trackingNumber";
+    private static final String FIELD_TOTAL_AMOUNT = "totalAmount";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -70,91 +83,96 @@ class ConcurrencyIntegrationTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    @Test
-    @DisplayName("Atomic Stock Update: Prevent overselling and false version collisions when multiple threads checkout in parallel")
-    void testConcurrentCheckoutPreventsOverselling() throws Exception {
-        Category category = categoryRepository.findById(1L)
-                .orElseGet(() -> categoryRepository.save(Category.builder()
-                        .name("Electronics")
-                        .description("Test")
-                        .build()));
+    private List<Long> createdProductIds;
+    private List<String> createdCartTokens;
+    private ConcurrentLinkedQueue<String> createdTrackingNumbers;
 
-        int initialStock = 3;
-        int concurrentUsers = 10;
+    @BeforeEach
+    void setUp() {
+        createdProductIds = new ArrayList<>();
+        createdCartTokens = new ArrayList<>();
+        createdTrackingNumbers = new ConcurrentLinkedQueue<>();
+    }
 
-        Product limitedProduct = productRepository.saveAndFlush(Product.builder()
-                .name("Limited Edition RTX 5090")
-                .description("Exclusive limited stock item")
-                .price(new BigDecimal("1999.99"))
-                .stockQuantity(initialStock)
-                .category(category)
-                .images(Collections.emptyList())
-                .build());
-
-        Long productId = limitedProduct.getId();
-
-        List<String> cartTokens = new ArrayList<>();
-        for (int i = 0; i < concurrentUsers; i++) {
-            final int index = i;
-            AddToCartRequest addRequest = new AddToCartRequest(productId, 1);
-            MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(addRequest))
-                            .with(request -> {
-                                request.setRemoteAddr("192.168.100." + index);
-                                return request;
-                            }))
-                    .andExpect(status().isOk())
-                    .andReturn();
-
-            JsonNode cartNode = objectMapper.readTree(addResult.getResponse().getContentAsString());
-            cartTokens.add(cartNode.get("cartToken").asText());
+    @AfterEach
+    void tearDown() {
+        for (String trackingNumber : createdTrackingNumbers) {
+            Order order = orderRepository.getByTrackingNumberOrThrow(trackingNumber);
+            paymentRepository.findByOrderId(order.getId()).ifPresent(paymentRepository::delete);
+            orderRepository.delete(order);
         }
 
-        CountDownLatch readyLatch = new CountDownLatch(concurrentUsers);
+        for (String cartToken : createdCartTokens) {
+            cartRepository.findByCartTokenWithItems(cartToken).ifPresent(cartRepository::delete);
+        }
+
+        for (Long productId : createdProductIds) {
+            productRepository.findById(productId).ifPresent(productRepository::delete);
+        }
+    }
+
+    private Category resolveCategory() {
+        return categoryRepository.findAll().stream()
+                .findFirst()
+                .orElseGet(() -> categoryRepository.save(Category.builder()
+                        .name("Concurrency Test Category")
+                        .description("Temporary category")
+                        .build()));
+    }
+
+    private Product createTestProduct(String name, String description, BigDecimal price, int initialStock) {
+        Product saved = productRepository.saveAndFlush(Product.builder()
+                .name(name)
+                .description(description)
+                .price(price)
+                .stockQuantity(initialStock)
+                .category(resolveCategory())
+                .images(Collections.emptyList())
+                .build());
+        createdProductIds.add(saved.getId());
+        return saved;
+    }
+
+    private String createGuestCartWithItem(Long productId, String clientIp) throws Exception {
+        AddToCartRequest addRequest = new AddToCartRequest(productId, 1);
+        MvcResult addResult = mockMvc.perform(post(CART_ITEMS_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(addRequest))
+                        .with(request -> {
+                            request.setRemoteAddr(clientIp);
+                            return request;
+                        }))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString())
+                .path(FIELD_CART_TOKEN)
+                .asText();
+        createdCartTokens.add(cartToken);
+        return cartToken;
+    }
+
+    @FunctionalInterface
+    private interface IndexedTask {
+        void run(int index) throws Exception;
+    }
+
+    private void executeConcurrently(int threadCount, IndexedTask task) throws InterruptedException {
+        CountDownLatch readyLatch = new CountDownLatch(threadCount);
         CountDownLatch startLatch = new CountDownLatch(1);
-        CountDownLatch doneLatch = new CountDownLatch(concurrentUsers);
+        CountDownLatch doneLatch = new CountDownLatch(threadCount);
+        ConcurrentLinkedQueue<Throwable> errors = new ConcurrentLinkedQueue<>();
 
-        AtomicInteger successCount = new AtomicInteger();
-        ConcurrentLinkedQueue<String> conflictBodies = new ConcurrentLinkedQueue<>();
-        AtomicInteger unexpectedStatusCount = new AtomicInteger();
-
-        try (ExecutorService executor = Executors.newFixedThreadPool(concurrentUsers)) {
-            for (int i = 0; i < concurrentUsers; i++) {
-                final String cartToken = cartTokens.get(i);
+        try (ExecutorService executor = Executors.newFixedThreadPool(threadCount)) {
+            for (int i = 0; i < threadCount; i++) {
                 final int index = i;
-
                 executor.submit(() -> {
                     readyLatch.countDown();
                     try {
                         startLatch.await();
-
-                        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                                "Concurrent Buyer " + index,
-                                "buyer" + index + "@concurrency.com",
-                                "Main Street " + (100 + index) + ", Tel Aviv"
-                        );
-
-                        MvcResult result = mockMvc.perform(post("/api/orders/checkout")
-                                        .header("X-Cart-Token", cartToken)
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(checkoutRequest))
-                                        .with(request -> {
-                                            request.setRemoteAddr("192.168.100." + index);
-                                            return request;
-                                        }))
-                                .andReturn();
-
-                        int statusCode = result.getResponse().getStatus();
-                        if (statusCode == 201) {
-                            successCount.incrementAndGet();
-                        } else if (statusCode == 409) {
-                            conflictBodies.add(result.getResponse().getContentAsString());
-                        } else {
-                            unexpectedStatusCount.incrementAndGet();
-                        }
-                    } catch (Exception e) {
-                        unexpectedStatusCount.incrementAndGet();
+                        task.run(index);
+                    } catch (Throwable t) {
+                        errors.add(t);
                     } finally {
                         doneLatch.countDown();
                     }
@@ -165,6 +183,63 @@ class ConcurrencyIntegrationTest {
             startLatch.countDown();
             assertThat(doneLatch.await(15, TimeUnit.SECONDS)).isTrue();
         }
+
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Atomic Stock Update: Prevent overselling and false version collisions when multiple threads checkout in parallel")
+    void shouldPreventOversellingWhenMultipleThreadsCheckoutInParallel() throws Exception {
+        int initialStock = 3;
+        int concurrentUsers = 10;
+
+        Product limitedProduct = createTestProduct(
+                "Limited Edition RTX 5090",
+                "Exclusive limited stock item",
+                new BigDecimal("1999.99"),
+                initialStock
+        );
+        Long productId = limitedProduct.getId();
+
+        List<String> cartTokens = new ArrayList<>();
+        for (int i = 0; i < concurrentUsers; i++) {
+            cartTokens.add(createGuestCartWithItem(productId, "192.168.100." + i));
+        }
+
+        AtomicInteger successCount = new AtomicInteger();
+        ConcurrentLinkedQueue<String> conflictBodies = new ConcurrentLinkedQueue<>();
+        AtomicInteger unexpectedStatusCount = new AtomicInteger();
+
+        executeConcurrently(concurrentUsers, index -> {
+            CheckoutRequest checkoutRequest = new CheckoutRequest(
+                    "Concurrent Buyer " + index,
+                    "buyer" + index + "@concurrency.com",
+                    "Main Street " + (100 + index) + ", Tel Aviv"
+            );
+
+            MvcResult result = mockMvc.perform(post(ORDERS_CHECKOUT_URL)
+                            .header(HEADER_CART_TOKEN, cartTokens.get(index))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(checkoutRequest))
+                            .with(request -> {
+                                request.setRemoteAddr("192.168.100." + index);
+                                return request;
+                            }))
+                    .andReturn();
+
+            int statusCode = result.getResponse().getStatus();
+            if (statusCode == 201) {
+                successCount.incrementAndGet();
+                String trackingNumber = objectMapper.readTree(result.getResponse().getContentAsString())
+                        .path(FIELD_TRACKING_NUMBER)
+                        .asText();
+                createdTrackingNumbers.add(trackingNumber);
+            } else if (statusCode == 409) {
+                conflictBodies.add(result.getResponse().getContentAsString());
+            } else {
+                unexpectedStatusCount.incrementAndGet();
+            }
+        });
 
         assertThat(successCount.get()).isEqualTo(initialStock);
         assertThat(conflictBodies)
@@ -176,93 +251,53 @@ class ConcurrencyIntegrationTest {
 
     @Test
     @DisplayName("Duplicate concurrent checkout on the exact same cart token persists one order and empties cart")
-    void testConcurrentCheckoutSameCartCreatesSingleOrder() throws Exception {
-        Category category = categoryRepository.findById(1L)
-                .orElseGet(() -> categoryRepository.save(Category.builder()
-                        .name("Electronics")
-                        .description("Test")
-                        .build()));
-
-        Product product = productRepository.saveAndFlush(Product.builder()
-                .name("Single Cart Race Test Item")
-                .description("Concurrency guard verification")
-                .price(new BigDecimal("50.00"))
-                .stockQuantity(10)
-                .category(category)
-                .images(Collections.emptyList())
-                .build());
-
+    void shouldCreateSingleOrderWhenConcurrentCheckoutsUseSameCart() throws Exception {
+        Product product = createTestProduct(
+                "Single Cart Race Test Item",
+                "Concurrency guard verification",
+                new BigDecimal("50.00"),
+                10
+        );
         Long productId = product.getId();
         long ordersBefore = orderRepository.count();
 
-        AddToCartRequest addRequest = new AddToCartRequest(productId, 1);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest))
-                        .with(request -> {
-                            request.setRemoteAddr("192.168.150.1");
-                            return request;
-                        }))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString())
-                .get("cartToken")
-                .asText();
+        String cartToken = createGuestCartWithItem(productId, "192.168.150.1");
         String raceEmail = "doubleclick-" + UUID.randomUUID() + "@example.com";
-
-        int threads = 2;
-        CountDownLatch readyLatch = new CountDownLatch(threads);
-        CountDownLatch startLatch = new CountDownLatch(1);
-        CountDownLatch doneLatch = new CountDownLatch(threads);
 
         AtomicInteger createdCount = new AtomicInteger();
         AtomicInteger clientErrorCount = new AtomicInteger();
         AtomicInteger unexpectedCount = new AtomicInteger();
 
-        try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
-            for (int i = 0; i < threads; i++) {
-                final int index = i;
-                executor.submit(() -> {
-                    readyLatch.countDown();
-                    try {
-                        startLatch.await();
+        executeConcurrently(2, index -> {
+            CheckoutRequest checkoutRequest = new CheckoutRequest(
+                    "Double Click Buyer",
+                    raceEmail,
+                    "Rothschild 1, Tel Aviv"
+            );
 
-                        CheckoutRequest checkoutRequest = new CheckoutRequest(
-                                "Double Click Buyer",
-                                raceEmail,
-                                "Rothschild 1, Tel Aviv"
-                        );
-                        MvcResult result = mockMvc.perform(post("/api/orders/checkout")
-                                        .header("X-Cart-Token", cartToken)
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(objectMapper.writeValueAsString(checkoutRequest))
-                                        .with(request -> {
-                                            request.setRemoteAddr("192.168.150." + (10 + index));
-                                            return request;
-                                        }))
-                                .andReturn();
+            MvcResult result = mockMvc.perform(post(ORDERS_CHECKOUT_URL)
+                            .header(HEADER_CART_TOKEN, cartToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(checkoutRequest))
+                            .with(request -> {
+                                request.setRemoteAddr("192.168.150." + (10 + index));
+                                return request;
+                            }))
+                    .andReturn();
 
-                        int status = result.getResponse().getStatus();
-                        if (status == 201) {
-                            createdCount.incrementAndGet();
-                        } else if (status >= 400 && status < 500) {
-                            clientErrorCount.incrementAndGet();
-                        } else {
-                            unexpectedCount.incrementAndGet();
-                        }
-                    } catch (Exception e) {
-                        unexpectedCount.incrementAndGet();
-                    } finally {
-                        doneLatch.countDown();
-                    }
-                });
+            int status = result.getResponse().getStatus();
+            if (status == 201) {
+                createdCount.incrementAndGet();
+                String trackingNumber = objectMapper.readTree(result.getResponse().getContentAsString())
+                        .path(FIELD_TRACKING_NUMBER)
+                        .asText();
+                createdTrackingNumbers.add(trackingNumber);
+            } else if (status >= 400 && status < 500) {
+                clientErrorCount.incrementAndGet();
+            } else {
+                unexpectedCount.incrementAndGet();
             }
-
-            assertThat(readyLatch.await(5, TimeUnit.SECONDS)).isTrue();
-            startLatch.countDown();
-            assertThat(doneLatch.await(15, TimeUnit.SECONDS)).isTrue();
-        }
+        });
 
         assertThat(createdCount.get())
                 .as("Exactly one checkout must succeed")
@@ -282,44 +317,23 @@ class ConcurrencyIntegrationTest {
 
     @Test
     @DisplayName("Concurrent payment requests on the same PENDING order settle at most once and reject duplicate with 409")
-    void testConcurrentPaymentOnSameOrderSettlesOnce() throws Exception {
-        Category category = categoryRepository.findById(1L)
-                .orElseGet(() -> categoryRepository.save(Category.builder()
-                        .name("Electronics")
-                        .description("Test")
-                        .build()));
+    void shouldSettleAtMostOnceWhenConcurrentPaymentsTargetSameOrder() throws Exception {
+        Product product = createTestProduct(
+                "Concurrent Payment Item",
+                "Payment race test",
+                new BigDecimal("75.00"),
+                5
+        );
 
-        Product product = productRepository.saveAndFlush(Product.builder()
-                .name("Concurrent Payment Item")
-                .description("Payment race test")
-                .price(new BigDecimal("75.00"))
-                .stockQuantity(5)
-                .category(category)
-                .images(Collections.emptyList())
-                .build());
-
-        AddToCartRequest addRequest = new AddToCartRequest(product.getId(), 1);
-        MvcResult addResult = mockMvc.perform(post("/api/cart/items")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(addRequest))
-                        .with(request -> {
-                            request.setRemoteAddr("192.168.160.1");
-                            return request;
-                        }))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        String cartToken = objectMapper.readTree(addResult.getResponse().getContentAsString())
-                .get("cartToken")
-                .asText();
+        String cartToken = createGuestCartWithItem(product.getId(), "192.168.160.1");
 
         CheckoutRequest checkoutRequest = new CheckoutRequest(
                 "Concurrent Payer",
                 "payrace-" + UUID.randomUUID() + "@example.com",
                 "Dizengoff 10, Tel Aviv"
         );
-        MvcResult checkoutResult = mockMvc.perform(post("/api/orders/checkout")
-                        .header("X-Cart-Token", cartToken)
+        MvcResult checkoutResult = mockMvc.perform(post(ORDERS_CHECKOUT_URL)
+                        .header(HEADER_CART_TOKEN, cartToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(checkoutRequest))
                         .with(request -> {
@@ -330,9 +344,10 @@ class ConcurrencyIntegrationTest {
                 .andReturn();
 
         JsonNode orderNode = objectMapper.readTree(checkoutResult.getResponse().getContentAsString());
-        long orderId = orderNode.get("id").asLong();
-        String trackingNumber = orderNode.get("trackingNumber").asText();
-        BigDecimal totalAmount = new BigDecimal(orderNode.get("totalAmount").asText());
+        long orderId = orderNode.path(FIELD_ID).asLong();
+        String trackingNumber = orderNode.path(FIELD_TRACKING_NUMBER).asText();
+        createdTrackingNumbers.add(trackingNumber);
+        BigDecimal totalAmount = new BigDecimal(orderNode.path(FIELD_TOTAL_AMOUNT).asText());
 
         String futureExpiry = YearMonth.now().plusYears(2).format(DateTimeFormatter.ofPattern("MM/yy"));
         PaymentRequest paymentRequest = PaymentRequest.builder()
@@ -345,52 +360,29 @@ class ConcurrencyIntegrationTest {
                 .build();
         String paymentJson = objectMapper.writeValueAsString(paymentRequest);
 
-        int threads = 2;
-        CountDownLatch readyLatch = new CountDownLatch(threads);
-        CountDownLatch startLatch = new CountDownLatch(1);
-        CountDownLatch doneLatch = new CountDownLatch(threads);
-
         AtomicInteger okCount = new AtomicInteger();
         AtomicInteger conflictCount = new AtomicInteger();
         AtomicInteger unexpectedCount = new AtomicInteger();
 
-        try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
-            for (int i = 0; i < threads; i++) {
-                final int index = i;
-                executor.submit(() -> {
-                    readyLatch.countDown();
-                    try {
-                        startLatch.await();
+        executeConcurrently(2, index -> {
+            MvcResult result = mockMvc.perform(post(PAYMENTS_ORDERS_URL + trackingNumber)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(paymentJson)
+                            .with(request -> {
+                                request.setRemoteAddr("192.168.160." + (10 + index));
+                                return request;
+                            }))
+                    .andReturn();
 
-                        MvcResult result = mockMvc.perform(post("/api/payments/orders/" + trackingNumber)
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(paymentJson)
-                                        .with(request -> {
-                                            request.setRemoteAddr("192.168.160." + (10 + index));
-                                            return request;
-                                        }))
-                                .andReturn();
-
-                        int status = result.getResponse().getStatus();
-                        if (status == 200) {
-                            okCount.incrementAndGet();
-                        } else if (status == 409) {
-                            conflictCount.incrementAndGet();
-                        } else {
-                            unexpectedCount.incrementAndGet();
-                        }
-                    } catch (Exception e) {
-                        unexpectedCount.incrementAndGet();
-                    } finally {
-                        doneLatch.countDown();
-                    }
-                });
+            int status = result.getResponse().getStatus();
+            if (status == 200) {
+                okCount.incrementAndGet();
+            } else if (status == 409) {
+                conflictCount.incrementAndGet();
+            } else {
+                unexpectedCount.incrementAndGet();
             }
-
-            assertThat(readyLatch.await(5, TimeUnit.SECONDS)).isTrue();
-            startLatch.countDown();
-            assertThat(doneLatch.await(15, TimeUnit.SECONDS)).isTrue();
-        }
+        });
 
         assertThat(okCount.get())
                 .as("Exactly one payment must succeed")
