@@ -21,6 +21,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class OpenApiDocsIntegrationTest {
 
+    private static final String API_DOCS_URL = "/v3/api-docs";
+    private static final String PRODUCTS_PATH = "/api/products";
+    private static final String CART_PATH = "/api/cart";
+    private static final String CHECKOUT_PATH = "/api/orders/checkout";
+    private static final String MY_ORDERS_PATH = "/api/orders/my-orders";
+    private static final String ORDERS_PATH = "/api/orders";
+
+    private static final String NODE_PATHS = "paths";
+    private static final String NODE_SECURITY = "security";
+    private static final String SECURITY_SCHEME_BEARER = "bearerAuth";
+    private static final String ANONYMOUS_SECURITY_ENTRY = "{}";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -28,8 +40,8 @@ class OpenApiDocsIntegrationTest {
 
     @Test
     @DisplayName("GET /v3/api-docs returns valid OpenAPI JSON with accurate security metadata, license, and checkout docs")
-    void testOpenApiDocsMetadataAndSecurityAccuracy() throws Exception {
-        MvcResult result = mockMvc.perform(get("/v3/api-docs"))
+    void shouldReturnValidOpenApiJsonWithAccurateSecurityMetadataAndDocs() throws Exception {
+        MvcResult result = mockMvc.perform(get(API_DOCS_URL))
                 .andExpect(status().isOk())
                 .andReturn();
 
@@ -39,28 +51,28 @@ class OpenApiDocsIntegrationTest {
         assertThat(root.path("info").path("license").path("name").asText()).isEqualTo("MIT License");
 
         // 1. Public catalog endpoint must NOT require bearerAuth
-        JsonNode getProductsOp = root.path("paths").path("/api/products").path("get");
-        assertThat(getProductsOp.has("security")).isFalse();
+        JsonNode getProductsOp = root.path(NODE_PATHS).path(PRODUCTS_PATH).path("get");
+        assertThat(getProductsOp.has(NODE_SECURITY)).isFalse();
 
         // 2. Guest-capable cart & checkout endpoints must allow unauthenticated access ({})
-        JsonNode getCartSecurity = root.path("paths").path("/api/cart").path("get").path("security");
+        JsonNode getCartSecurity = root.path(NODE_PATHS).path(CART_PATH).path("get").path(NODE_SECURITY);
         assertThat(getCartSecurity.isArray()).isTrue();
-        assertThat(getCartSecurity.toString()).contains("{}");
+        assertThat(getCartSecurity.toString()).contains(ANONYMOUS_SECURITY_ENTRY);
 
-        JsonNode checkoutOp = root.path("paths").path("/api/orders/checkout").path("post");
+        JsonNode checkoutOp = root.path(NODE_PATHS).path(CHECKOUT_PATH).path("post");
         assertThat(checkoutOp.path("description").asText())
                 .contains("PENDING")
                 .doesNotContain("confirmed order");
 
         // 3. Protected customer & admin endpoints must require bearerAuth without empty {}
-        JsonNode myOrdersSecurity = root.path("paths").path("/api/orders/my-orders").path("get").path("security");
+        JsonNode myOrdersSecurity = root.path(NODE_PATHS).path(MY_ORDERS_PATH).path("get").path(NODE_SECURITY);
         assertThat(myOrdersSecurity.toString())
-                .contains("bearerAuth")
-                .doesNotContain("{}");
+                .contains(SECURITY_SCHEME_BEARER)
+                .doesNotContain(ANONYMOUS_SECURITY_ENTRY);
 
-        JsonNode adminSearchSecurity = root.path("paths").path("/api/orders").path("get").path("security");
+        JsonNode adminSearchSecurity = root.path(NODE_PATHS).path(ORDERS_PATH).path("get").path(NODE_SECURITY);
         assertThat(adminSearchSecurity.toString())
-                .contains("bearerAuth")
-                .doesNotContain("{}");
+                .contains(SECURITY_SCHEME_BEARER)
+                .doesNotContain(ANONYMOUS_SECURITY_ENTRY);
     }
 }
