@@ -10,6 +10,7 @@ import com.ecommerce.api.entity.enums.OrderStatus;
 import com.ecommerce.api.entity.enums.PaymentMethod;
 import com.ecommerce.api.util.PageRequests;
 import com.ecommerce.api.util.SortFields;
+import com.ecommerce.api.util.TestProductHelper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -27,7 +28,6 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,6 +67,9 @@ class ReviewFixesVerificationIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private TestProductHelper testProductHelper;
+
     @Value("${app.init.admin.email}")
     private String adminEmail;
 
@@ -88,26 +91,6 @@ class ReviewFixesVerificationIntegrationTest {
                 .andReturn();
 
         return objectMapper.readTree(result.getResponse().getContentAsString()).get(FIELD_TOKEN).asText();
-    }
-
-    private List<Long> getAvailableProductIds(int count) throws Exception {
-        MvcResult result = mockMvc.perform(get(PRODUCTS_URL)
-                        .param("size", String.valueOf(Math.max(count, 10))))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        JsonNode content = objectMapper.readTree(result.getResponse().getContentAsString()).get("content");
-        List<Long> ids = new ArrayList<>();
-        for (JsonNode product : content) {
-            if (product.get("stockQuantity").asInt() >= 1) {
-                ids.add(product.get("id").asLong());
-                if (ids.size() == count) {
-                    break;
-                }
-            }
-        }
-        assertThat(ids).hasSize(count);
-        return ids;
     }
 
     private Long findCategoryIdWithProducts() throws Exception {
@@ -145,7 +128,7 @@ class ReviewFixesVerificationIntegrationTest {
     @Test
     @DisplayName("Checkout merges guest cart items into existing user cart instead of dropping them")
     void shouldMergeGuestCartIntoUserCartOnCheckout() throws Exception {
-        List<Long> productIds = getAvailableProductIds(2);
+        List<Long> productIds = testProductHelper.getAvailableProductIds(2);
         Long firstProductId = productIds.get(0);
         Long secondProductId = productIds.get(1);
 
@@ -194,7 +177,7 @@ class ReviewFixesVerificationIntegrationTest {
     @Test
     @DisplayName("Declined payment leaves order PENDING for first 4 attempts, cancels on 5th, and blocks 6th with 409 Conflict")
     void shouldKeepOrderPendingOnDeclineAndBlockAfterFiveAttempts() throws Exception {
-        Long productId = getAvailableProductIds(1).getFirst();
+        Long productId = testProductHelper.getAvailableProductId();
         JsonNode orderNode = createGuestOrder(productId, "Retry Tester", "retry@example.com", "20 Main St");
         String trackingNumber = orderNode.get(FIELD_TRACKING_NUMBER).asText();
         BigDecimal amount = new BigDecimal(orderNode.get(FIELD_TOTAL_AMOUNT).asText());
@@ -242,7 +225,7 @@ class ReviewFixesVerificationIntegrationTest {
     @Test
     @DisplayName("Mismatched payment amount returns 422 Unprocessable Content")
     void shouldReturn422WhenPaymentAmountMismatchesOrderTotal() throws Exception {
-        Long productId = getAvailableProductIds(1).getFirst();
+        Long productId = testProductHelper.getAvailableProductId();
         JsonNode orderNode = createGuestOrder(productId, "Mismatch Tester", "mismatch@example.com", "30 Main St");
         String trackingNumber = orderNode.get(FIELD_TRACKING_NUMBER).asText();
 
@@ -276,7 +259,7 @@ class ReviewFixesVerificationIntegrationTest {
     @DisplayName("Skipping required order state transitions returns 409 Conflict")
     void shouldReturn409ConflictForInvalidOrderStateTransition() throws Exception {
         String adminToken = obtainAdminToken();
-        Long productId = getAvailableProductIds(1).getFirst();
+        Long productId = testProductHelper.getAvailableProductId();
         JsonNode orderNode = createGuestOrder(productId, "State Tester", "state@example.com", "40 Main St");
         String trackingNumber = orderNode.get(FIELD_TRACKING_NUMBER).asText();
 

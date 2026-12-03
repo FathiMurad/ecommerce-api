@@ -2,8 +2,10 @@ package com.ecommerce.api.event;
 
 import com.ecommerce.api.dto.request.AddToCartRequest;
 import com.ecommerce.api.dto.request.CheckoutRequest;
+import com.ecommerce.api.exception.ResourceNotFoundException;
 import com.ecommerce.api.repository.OrderRepository;
 import com.ecommerce.api.repository.ProductRepository;
+import com.ecommerce.api.util.TestProductHelper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -43,6 +45,9 @@ class OrderEventAsyncIntegrationTest {
     @Autowired
     private ProductRepository productRepository;
 
+    @Autowired
+    private TestProductHelper testProductHelper;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private String createdTrackingNumber;
@@ -60,7 +65,7 @@ class OrderEventAsyncIntegrationTest {
         if (createdTrackingNumber != null) {
             try {
                 orderRepository.delete(orderRepository.getByTrackingNumberOrThrow(createdTrackingNumber));
-            } catch (com.ecommerce.api.exception.ResourceNotFoundException ignored) {
+            } catch (ResourceNotFoundException ignored) {
             }
         }
         if (usedProductId != null) {
@@ -71,16 +76,10 @@ class OrderEventAsyncIntegrationTest {
         }
     }
 
-    private Long findAvailableProductId() {
-        return productRepository.findFirstByStockQuantityGreaterThan(0)
-                .orElseThrow(() -> new IllegalStateException("No product with available stock found in test database"))
-                .getId();
-    }
-
     @Test
     @DisplayName("Should dispatch OrderPlacedEvent after transaction commit and process on dedicated thread pool")
     void shouldDispatchAndProcessOrderPlacedEventAsynchronously() throws Exception {
-        usedProductId = findAvailableProductId();
+        usedProductId = testProductHelper.getAvailableProductId();
 
         // 1. Add available product to guest cart
         AddToCartRequest addRequest = new AddToCartRequest(usedProductId, 1);
