@@ -1,4 +1,4 @@
-package com.ecommerce.api.controller;
+package com.ecommerce.api.platform;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

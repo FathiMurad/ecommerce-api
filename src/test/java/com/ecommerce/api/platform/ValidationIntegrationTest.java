@@ -1,24 +1,31 @@
-package com.ecommerce.api.controller;
+package com.ecommerce.api.platform;
 
 import com.ecommerce.api.dto.request.CheckoutRequest;
-import com.ecommerce.api.dto.request.LoginRequest;
 import com.ecommerce.api.dto.request.ProductRequest;
 import com.ecommerce.api.dto.request.RegisterRequest;
+import com.ecommerce.api.util.IntegrationTestSupport;
+import com.ecommerce.api.util.PageRequests;
+import com.ecommerce.api.util.SortFields;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 
+import static com.ecommerce.api.util.IntegrationTestSupport.BEARER_PREFIX;
+import static com.ecommerce.api.util.IntegrationTestSupport.HEADER_AUTHORIZATION;
+import static com.ecommerce.api.util.IntegrationTestSupport.HEADER_CART_TOKEN;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -32,25 +39,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class ValidationIntegrationTest {
 
-    private static final String AUTH_LOGIN_URL = "/api/auth/login";
     private static final String AUTH_REGISTER_URL = "/api/auth/register";
     private static final String CART_ITEMS_URL = "/api/cart/items";
     private static final String PRODUCTS_URL = "/api/products";
     private static final String ORDERS_CHECKOUT_URL = "/api/orders/checkout";
 
-    private static final String HEADER_AUTHORIZATION = "Authorization";
-    private static final String HEADER_CART_TOKEN = "X-Cart-Token";
-    private static final String BEARER_PREFIX = "Bearer ";
-    private static final String FIELD_TOKEN = "token";
-
     @Autowired
     private MockMvc mockMvc;
 
-    @Value("${app.init.admin.email}")
-    private String adminEmail;
-
-    @Value("${app.init.admin.password}")
-    private String adminPassword;
+    @Autowired
+    private IntegrationTestSupport testSupport;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -59,23 +57,6 @@ class ValidationIntegrationTest {
             request.setRemoteAddr(ip);
             return request;
         };
-    }
-
-    private String obtainAdminToken() throws Exception {
-        LoginRequest adminLogin = LoginRequest.builder()
-                .email(adminEmail)
-                .password(adminPassword)
-                .build();
-
-        MvcResult result = mockMvc.perform(post(AUTH_LOGIN_URL)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(adminLogin)))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        return objectMapper.readTree(result.getResponse().getContentAsString())
-                .path(FIELD_TOKEN)
-                .asText();
     }
 
     @Test
@@ -138,7 +119,7 @@ class ValidationIntegrationTest {
     @Test
     @DisplayName("Should reject product creation with negative price and missing fields")
     void shouldRejectInvalidProductCreationWith400() throws Exception {
-        String adminToken = obtainAdminToken();
+        String adminToken = testSupport.obtainAdminToken(mockMvc);
 
         ProductRequest invalidProduct = ProductRequest.builder()
                 .name("")
@@ -184,5 +165,13 @@ class ValidationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pageNumber").value(0))
                 .andExpect(jsonPath("$.content").isArray());
+    }
+
+    @Test
+    @DisplayName("Order sort whitelist allows createdAt sorting")
+    void shouldAllowCreatedAtInOrderSortWhitelist() {
+        Pageable requested = PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Pageable safe = PageRequests.safe(requested, SortFields.ORDER_SORT_FIELDS, "id");
+        assertThat(safe.getSort().getOrderFor("createdAt")).isNotNull();
     }
 }
