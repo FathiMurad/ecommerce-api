@@ -56,4 +56,6 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     default Product getWithImagesOrThrow(Long id) {
         return findByIdWithImages(id).orElseThrow(() -> ResourceNotFoundException.of("Product", id));
     }
+
+    Optional<Product> findFirstByStockQuantityGreaterThan(int minStock);
 }

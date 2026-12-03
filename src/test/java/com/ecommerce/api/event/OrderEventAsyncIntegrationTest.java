@@ -20,7 +20,6 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -72,19 +71,10 @@ class OrderEventAsyncIntegrationTest {
         }
     }
 
-    private Long findAvailableProductId() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/products")
-                        .param("size", "10"))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        JsonNode content = objectMapper.readTree(result.getResponse().getContentAsString()).get("content");
-        for (JsonNode product : content) {
-            if (product.get("stockQuantity").asInt() >= 1) {
-                return product.get("id").asLong();
-            }
-        }
-        throw new IllegalStateException("No product with available stock found in test database");
+    private Long findAvailableProductId() {
+        return productRepository.findFirstByStockQuantityGreaterThan(0)
+                .orElseThrow(() -> new IllegalStateException("No product with available stock found in test database"))
+                .getId();
     }
 
     @Test
