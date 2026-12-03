@@ -2,7 +2,6 @@ package com.ecommerce.api.event;
 
 import com.ecommerce.api.dto.request.AddToCartRequest;
 import com.ecommerce.api.dto.request.CheckoutRequest;
-import com.ecommerce.api.exception.ResourceNotFoundException;
 import com.ecommerce.api.repository.OrderRepository;
 import com.ecommerce.api.repository.ProductRepository;
 import com.ecommerce.api.util.TestProductHelper;
@@ -63,10 +62,7 @@ class OrderEventAsyncIntegrationTest {
     @AfterEach
     void tearDown() {
         if (createdTrackingNumber != null) {
-            try {
-                orderRepository.delete(orderRepository.getByTrackingNumberOrThrow(createdTrackingNumber));
-            } catch (ResourceNotFoundException ignored) {
-            }
+            orderRepository.delete(orderRepository.getByTrackingNumberOrThrow(createdTrackingNumber));
         }
         if (usedProductId != null) {
             productRepository.findById(usedProductId).ifPresent(product -> {
