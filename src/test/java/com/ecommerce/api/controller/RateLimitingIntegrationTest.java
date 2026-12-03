@@ -3,6 +3,7 @@ package com.ecommerce.api.controller;
 import com.ecommerce.api.dto.request.LoginRequest;
 import com.ecommerce.api.security.ratelimit.RateLimiterService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import static org.hamcrest.Matchers.containsString;
@@ -29,6 +31,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class RateLimitingIntegrationTest {
 
+    private static final String AUTH_LOGIN_URL = "/api/auth/login";
+    private static final String PRODUCTS_URL = "/api/products";
+    private static final String CHECKOUT_URL = "/api/orders/checkout";
+    private static final String PAYMENTS_URL = "/api/payments/orders/ORD-NONEXISTENT";
+    private static final String CART_URL = "/api/cart";
+    private static final String CART_ITEMS_URL = "/api/cart/items";
+
+    private static final String HEADER_RETRY_AFTER = "Retry-After";
+    private static final String HEADER_X_FORWARDED_FOR = "X-Forwarded-For";
+
+    private static final int AUTH_BURST_LIMIT = 20;
+    private static final int LOGIN_LOCKOUT_THRESHOLD = 5;
+    private static final int CHECKOUT_BURST_LIMIT = 20;
+    private static final int PAYMENT_BURST_LIMIT = 20;
+    private static final int CART_BURST_LIMIT = 60;
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -42,6 +60,11 @@ class RateLimitingIntegrationTest {
         rateLimiterService.clear();
     }
 
+    @AfterEach
+    void tearDown() {
+        rateLimiterService.clear();
+    }
+
     private RequestPostProcessor remoteIp(String ip) {
         return request -> {
             request.setRemoteAddr(ip);
@@ -49,35 +72,35 @@ class RateLimitingIntegrationTest {
         };
     }
 
-    @Test
-    @DisplayName("Should throttle authentication endpoint with HTTP 429 when burst limit is exceeded")
-    void testAuthRateLimitTriggeredAfterBurstExceeded() throws Exception {
-        String testIp = "198.51.100.1";
-
-        for (int i = 0; i < 20; i++) {
-            LoginRequest badRequest = LoginRequest.builder()
-                    .email("rate.ip." + i + "@example.com")
-                    .password("InvalidPass123")
-                    .build();
-
-            mockMvc.perform(post("/api/auth/login")
-                            .with(remoteIp(testIp))
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(badRequest)))
-                    .andExpect(status().isUnauthorized());
-        }
-
-        LoginRequest blockedRequest = LoginRequest.builder()
-                .email("rate.ip.20@example.com")
-                .password("InvalidPass123")
+    private ResultActions performLoginAttempt(String clientIp, String email, String password) throws Exception {
+        LoginRequest request = LoginRequest.builder()
+                .email(email)
+                .password(password)
                 .build();
 
-        mockMvc.perform(post("/api/auth/login")
-                        .with(remoteIp(testIp))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(blockedRequest)))
+        return mockMvc.perform(post(AUTH_LOGIN_URL)
+                .with(remoteIp(clientIp))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+    }
+
+    private void exhaustAuthBurstLimit(String clientIp, String emailPrefix) throws Exception {
+        for (int i = 0; i < AUTH_BURST_LIMIT; i++) {
+            performLoginAttempt(clientIp, emailPrefix + "." + i + "@example.com", "InvalidPass123")
+                    .andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test
+    @DisplayName("Should throttle authentication endpoint with HTTP 429 when burst limit is exceeded")
+    void shouldThrottleAuthEndpointWith429WhenBurstLimitExceeded() throws Exception {
+        String testIp = "198.51.100.1";
+
+        exhaustAuthBurstLimit(testIp, "rate.ip");
+
+        performLoginAttempt(testIp, "rate.ip.20@example.com", "InvalidPass123")
                 .andExpect(status().isTooManyRequests())
-                .andExpect(header().exists("Retry-After"))
+                .andExpect(header().exists(HEADER_RETRY_AFTER))
                 .andExpect(jsonPath("$.status").value(429))
                 .andExpect(jsonPath("$.error").value("Too Many Requests"))
                 .andExpect(jsonPath("$.message").value(containsString("Rate limit exceeded")))
@@ -86,18 +109,18 @@ class RateLimitingIntegrationTest {
 
     @Test
     @DisplayName("Should ignore spoofed X-Forwarded-For headers from untrusted clients")
-    void testSpoofedXForwardedForCannotBypassRateLimit() throws Exception {
+    void shouldIgnoreSpoofedXForwardedForHeadersFromUntrustedClients() throws Exception {
         String realClientIp = "198.51.100.10";
 
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < AUTH_BURST_LIMIT; i++) {
             LoginRequest badRequest = LoginRequest.builder()
                     .email("spoof.test." + i + "@example.com")
                     .password("InvalidPass123")
                     .build();
 
-            mockMvc.perform(post("/api/auth/login")
+            mockMvc.perform(post(AUTH_LOGIN_URL)
                             .with(remoteIp(realClientIp))
-                            .header("X-Forwarded-For", "203.0.113." + i)
+                            .header(HEADER_X_FORWARDED_FOR, "203.0.113." + i)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(badRequest)))
                     .andExpect(status().isUnauthorized());
@@ -108,9 +131,9 @@ class RateLimitingIntegrationTest {
                 .password("InvalidPass123")
                 .build();
 
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post(AUTH_LOGIN_URL)
                         .with(remoteIp(realClientIp))
-                        .header("X-Forwarded-For", "203.0.113.250")
+                        .header(HEADER_X_FORWARDED_FOR, "203.0.113.250")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(blockedRequest)))
                 .andExpect(status().isTooManyRequests());
@@ -118,229 +141,149 @@ class RateLimitingIntegrationTest {
 
     @Test
     @DisplayName("Should lock out normalized email and IP combination with HTTP 429 after 5 failed login attempts from same IP")
-    void testLoginLockoutByNormalizedEmailAndIpAfter5Failures() throws Exception {
+    void shouldLockOutNormalizedEmailAndIpCombinationAfterFiveFailures() throws Exception {
         String targetEmail = "victim@example.com";
         String clientIp = "198.51.100.50";
 
-        for (int i = 0; i < 5; i++) {
-            LoginRequest badRequest = LoginRequest.builder()
-                    .email(targetEmail)
-                    .password("WrongPass" + i)
-                    .build();
-
-            mockMvc.perform(post("/api/auth/login")
-                            .with(remoteIp(clientIp))
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(badRequest)))
+        for (int i = 0; i < LOGIN_LOCKOUT_THRESHOLD; i++) {
+            performLoginAttempt(clientIp, targetEmail, "WrongPass" + i)
                     .andExpect(status().isUnauthorized());
         }
 
-        LoginRequest lockedRequest = LoginRequest.builder()
-                .email("VICTIM@Example.COM")
-                .password("AnyPassword123")
-                .build();
-
-        mockMvc.perform(post("/api/auth/login")
-                        .with(remoteIp(clientIp))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(lockedRequest)))
+        performLoginAttempt(clientIp, "VICTIM@Example.COM", "AnyPassword123")
                 .andExpect(status().isTooManyRequests())
-                .andExpect(header().exists("Retry-After"))
+                .andExpect(header().exists(HEADER_RETRY_AFTER))
                 .andExpect(jsonPath("$.status").value(429));
     }
 
     @Test
     @DisplayName("Failed login attempts from an attacker IP do not lock out user on a clean victim IP")
-    void testLoginLockoutIsIsolatedPerIp() throws Exception {
+    void shouldIsolateLoginLockoutPerClientIp() throws Exception {
         String targetEmail = "isolated@example.com";
         String attackerIp = "203.0.113.50";
         String victimIp = "198.51.100.80";
 
-        for (int i = 0; i < 5; i++) {
-            LoginRequest badRequest = LoginRequest.builder()
-                    .email(targetEmail)
-                    .password("WrongPass" + i)
-                    .build();
-
-            mockMvc.perform(post("/api/auth/login")
-                            .with(remoteIp(attackerIp))
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(badRequest)))
+        for (int i = 0; i < LOGIN_LOCKOUT_THRESHOLD; i++) {
+            performLoginAttempt(attackerIp, targetEmail, "WrongPass" + i)
                     .andExpect(status().isUnauthorized());
         }
 
-        LoginRequest attackerRetry = LoginRequest.builder()
-                .email(targetEmail)
-                .password("AnyPassword123")
-                .build();
-        mockMvc.perform(post("/api/auth/login")
-                        .with(remoteIp(attackerIp))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(attackerRetry)))
+        performLoginAttempt(attackerIp, targetEmail, "AnyPassword123")
                 .andExpect(status().isTooManyRequests());
 
-        LoginRequest victimRequest = LoginRequest.builder()
-                .email(targetEmail)
-                .password("AnyPassword123")
-                .build();
-        mockMvc.perform(post("/api/auth/login")
-                        .with(remoteIp(victimIp))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(victimRequest)))
+        performLoginAttempt(victimIp, targetEmail, "AnyPassword123")
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     @DisplayName("Should isolate rate limits per client IP so that other IPs remain unaffected")
-    void testRateLimitClientIpIsolation() throws Exception {
+    void shouldIsolateRateLimitsPerClientIp() throws Exception {
         String blockedIp = "198.51.100.2";
         String freshIp = "198.51.100.3";
 
-        for (int i = 0; i < 20; i++) {
-            LoginRequest badRequest = LoginRequest.builder()
-                    .email("iso.test." + i + "@example.com")
-                    .password("InvalidPass123")
-                    .build();
+        exhaustAuthBurstLimit(blockedIp, "iso.test");
 
-            mockMvc.perform(post("/api/auth/login")
-                            .with(remoteIp(blockedIp))
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(badRequest)))
-                    .andExpect(status().isUnauthorized());
-        }
-
-        LoginRequest extraRequest = LoginRequest.builder()
-                .email("iso.extra@example.com")
-                .password("InvalidPass123")
-                .build();
-        String payload = objectMapper.writeValueAsString(extraRequest);
-
-        mockMvc.perform(post("/api/auth/login")
-                        .with(remoteIp(blockedIp))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(payload))
+        performLoginAttempt(blockedIp, "iso.extra@example.com", "InvalidPass123")
                 .andExpect(status().isTooManyRequests());
 
-        mockMvc.perform(post("/api/auth/login")
-                        .with(remoteIp(freshIp))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(payload))
+        performLoginAttempt(freshIp, "iso.extra@example.com", "InvalidPass123")
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     @DisplayName("Public catalog endpoints should not be constrained by auth rate limits")
-    void testPublicCatalogEndpointsNotConstrainedByRateLimits() throws Exception {
+    void shouldNotConstrainPublicCatalogEndpointsWithAuthRateLimits() throws Exception {
         String testIp = "198.51.100.4";
 
-        for (int i = 0; i < 20; i++) {
-            LoginRequest badRequest = LoginRequest.builder()
-                    .email("pub.test." + i + "@example.com")
-                    .password("InvalidPass123")
-                    .build();
+        exhaustAuthBurstLimit(testIp, "pub.test");
 
-            mockMvc.perform(post("/api/auth/login")
-                            .with(remoteIp(testIp))
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(badRequest)))
-                    .andExpect(status().isUnauthorized());
-        }
-
-        LoginRequest extraRequest = LoginRequest.builder()
-                .email("pub.extra@example.com")
-                .password("InvalidPass123")
-                .build();
-
-        mockMvc.perform(post("/api/auth/login")
-                        .with(remoteIp(testIp))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(extraRequest)))
+        performLoginAttempt(testIp, "pub.extra@example.com", "InvalidPass123")
                 .andExpect(status().isTooManyRequests());
 
-        mockMvc.perform(get("/api/products")
+        mockMvc.perform(get(PRODUCTS_URL)
                         .with(remoteIp(testIp)))
                 .andExpect(status().isOk());
     }
 
     @Test
     @DisplayName("Should throttle checkout endpoint with HTTP 429 when checkout burst limit is exceeded")
-    void testCheckoutRateLimitTriggeredAfterBurstExceeded() throws Exception {
+    void shouldThrottleCheckoutEndpointWith429WhenBurstLimitExceeded() throws Exception {
         String testIp = "198.51.100.5";
 
-        for (int i = 0; i < 20; i++) {
-            mockMvc.perform(post("/api/orders/checkout")
+        for (int i = 0; i < CHECKOUT_BURST_LIMIT; i++) {
+            mockMvc.perform(post(CHECKOUT_URL)
                             .with(remoteIp(testIp))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))
                     .andExpect(status().isBadRequest());
         }
 
-        mockMvc.perform(post("/api/orders/checkout")
+        mockMvc.perform(post(CHECKOUT_URL)
                         .with(remoteIp(testIp))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isTooManyRequests())
-                .andExpect(header().exists("Retry-After"))
+                .andExpect(header().exists(HEADER_RETRY_AFTER))
                 .andExpect(jsonPath("$.status").value(429))
                 .andExpect(jsonPath("$.error").value("Too Many Requests"));
     }
 
     @Test
     @DisplayName("Should throttle payment endpoints with HTTP 429 when payment burst limit is exceeded")
-    void testPaymentRateLimitTriggeredAfterBurstExceeded() throws Exception {
+    void shouldThrottlePaymentEndpointsWith429WhenBurstLimitExceeded() throws Exception {
         String testIp = "198.51.100.6";
 
-        for (int i = 0; i < 20; i++) {
-            mockMvc.perform(post("/api/payments/orders/ORD-NONEXISTENT")
+        for (int i = 0; i < PAYMENT_BURST_LIMIT; i++) {
+            mockMvc.perform(post(PAYMENTS_URL)
                             .with(remoteIp(testIp))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))
                     .andExpect(status().isBadRequest());
         }
 
-        mockMvc.perform(post("/api/payments/orders/ORD-NONEXISTENT")
+        mockMvc.perform(post(PAYMENTS_URL)
                         .with(remoteIp(testIp))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isTooManyRequests())
-                .andExpect(header().exists("Retry-After"))
+                .andExpect(header().exists(HEADER_RETRY_AFTER))
                 .andExpect(jsonPath("$.status").value(429));
     }
 
     @Test
     @DisplayName("Should throttle all cart endpoints (GET, POST, PUT, DELETE) with HTTP 429 when burst limit is exceeded")
-    void testAllCartEndpointsRateLimitedAfterBurstExceeded() throws Exception {
+    void shouldThrottleAllCartEndpointsWith429WhenBurstLimitExceeded() throws Exception {
         String testIp = "198.51.100.7";
 
-        for (int i = 0; i < 60; i++) {
-            mockMvc.perform(get("/api/cart")
+        for (int i = 0; i < CART_BURST_LIMIT; i++) {
+            mockMvc.perform(get(CART_URL)
                             .with(remoteIp(testIp)))
                     .andExpect(status().isOk());
         }
 
-        mockMvc.perform(get("/api/cart")
+        mockMvc.perform(get(CART_URL)
                         .with(remoteIp(testIp)))
                 .andExpect(status().isTooManyRequests())
-                .andExpect(header().exists("Retry-After"))
+                .andExpect(header().exists(HEADER_RETRY_AFTER))
                 .andExpect(jsonPath("$.status").value(429));
 
-        mockMvc.perform(post("/api/cart/items")
+        mockMvc.perform(post(CART_ITEMS_URL)
                         .with(remoteIp(testIp))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isTooManyRequests());
 
-        mockMvc.perform(put("/api/cart/items/1")
+        mockMvc.perform(put(CART_ITEMS_URL + "/1")
                         .with(remoteIp(testIp))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isTooManyRequests());
 
-        mockMvc.perform(delete("/api/cart/items/1")
+        mockMvc.perform(delete(CART_ITEMS_URL + "/1")
                         .with(remoteIp(testIp)))
                 .andExpect(status().isTooManyRequests());
 
-        mockMvc.perform(delete("/api/cart")
+        mockMvc.perform(delete(CART_URL)
                         .with(remoteIp(testIp)))
                 .andExpect(status().isTooManyRequests());
     }
