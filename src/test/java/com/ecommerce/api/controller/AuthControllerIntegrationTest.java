@@ -4,11 +4,11 @@ import com.ecommerce.api.dto.request.LoginRequest;
 import com.ecommerce.api.dto.request.RegisterRequest;
 import com.ecommerce.api.entity.User;
 import com.ecommerce.api.repository.UserRepository;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -29,48 +29,75 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class AuthControllerIntegrationTest {
 
+    private static final String AUTH_REGISTER_URL = "/api/auth/register";
+    private static final String AUTH_LOGIN_URL = "/api/auth/login";
+    private static final String MY_ORDERS_URL = "/api/orders/my-orders";
+
+    private static final String HEADER_AUTHORIZATION = "Authorization";
+    private static final String BEARER_PREFIX = "Bearer ";
+
+    private static final String FIELD_TOKEN = "token";
+    private static final String DEFAULT_TEST_PASSWORD = "Password@123";
+
     @Autowired
     private MockMvc mockMvc;
 
     @Autowired
     private UserRepository userRepository;
 
+    @Value("${app.init.admin.email}")
+    private String adminEmail;
+
+    @Value("${app.init.admin.password}")
+    private String adminPassword;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    @Test
-    @DisplayName("Should successfully register a new customer and return JWT token")
-    void testRegisterSuccess() throws Exception {
-        RegisterRequest registerRequest = RegisterRequest.builder()
-                .firstName("Test")
-                .lastName("Customer")
-                .email("test.customer@example.com")
-                .password("Password@123")
+    private RegisterRequest buildRegisterRequest(String firstName, String lastName, String email) {
+        return RegisterRequest.builder()
+                .firstName(firstName)
+                .lastName(lastName)
+                .email(email)
+                .password(DEFAULT_TEST_PASSWORD)
                 .build();
+    }
 
-        mockMvc.perform(post("/api/auth/register")
+    private String registerAndGetToken(RegisterRequest registerRequest) throws Exception {
+        MvcResult result = mockMvc.perform(post(AUTH_REGISTER_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(registerRequest)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.token").isString())
-                .andExpect(jsonPath("$.token").isNotEmpty());
+                .andReturn();
+
+        return objectMapper.readTree(result.getResponse().getContentAsString())
+                .path(FIELD_TOKEN)
+                .asText();
+    }
+
+    @Test
+    @DisplayName("Should successfully register a new customer and return JWT token")
+    void shouldRegisterNewCustomerAndReturnJwtToken() throws Exception {
+        RegisterRequest registerRequest = buildRegisterRequest("Test", "Customer", "test.customer@example.com");
+
+        mockMvc.perform(post(AUTH_REGISTER_URL)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(registerRequest)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$." + FIELD_TOKEN).isString())
+                .andExpect(jsonPath("$." + FIELD_TOKEN).isNotEmpty());
     }
 
     @Test
     @DisplayName("Registration: Rejects duplicate email with 409 Conflict and generic message")
-    void testRegisterDuplicateEmailFailsWithConflict() throws Exception {
-        RegisterRequest initialRequest = RegisterRequest.builder()
-                .firstName("First")
-                .lastName("User")
-                .email("duplicate.test@example.com")
-                .password("Password@123")
-                .build();
+    void shouldRejectDuplicateEmailWith409Conflict() throws Exception {
+        RegisterRequest initialRequest = buildRegisterRequest("First", "User", "duplicate.test@example.com");
 
-        mockMvc.perform(post("/api/auth/register")
+        mockMvc.perform(post(AUTH_REGISTER_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(initialRequest)))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(post("/api/auth/register")
+        mockMvc.perform(post(AUTH_REGISTER_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(initialRequest)))
                 .andExpect(status().isConflict())
@@ -82,29 +109,23 @@ class AuthControllerIntegrationTest {
 
     @Test
     @DisplayName("Security: Access with valid JWT token of deactivated user is rejected with 401 Unauthorized")
-    void testDeactivatedUserTokenAccessFails() throws Exception {
-        RegisterRequest registerRequest = RegisterRequest.builder()
-                .firstName("Active")
-                .lastName("User")
-                .email("deactivated.check@example.com")
-                .password("Password@123")
-                .build();
+    void shouldRejectTokenOfDeactivatedUserWith401Unauthorized() throws Exception {
+        String email = "deactivated.check@example.com";
+        String token = registerAndGetToken(buildRegisterRequest("Active", "User", email));
 
-        MvcResult result = mockMvc.perform(post("/api/auth/register")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(registerRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
+        // 1. Verify token works while user is active
+        mockMvc.perform(get(MY_ORDERS_URL)
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + token))
+                .andExpect(status().isOk());
 
-        JsonNode jsonNode = objectMapper.readTree(result.getResponse().getContentAsString());
-        String token = jsonNode.get("token").asText();
-
-        User user = userRepository.findByEmail("deactivated.check@example.com").orElseThrow();
+        // 2. Deactivate user and flush immediately to DB
+        User user = userRepository.findByEmail(email).orElseThrow();
         user.setActive(false);
         userRepository.saveAndFlush(user);
 
-        mockMvc.perform(get("/api/orders/my-orders")
-                        .header("Authorization", "Bearer " + token))
+        // 3. Same token must now be rejected with 401 Unauthorized
+        mockMvc.perform(get(MY_ORDERS_URL)
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + token))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.error").value("Unauthorized"))
@@ -113,29 +134,29 @@ class AuthControllerIntegrationTest {
 
     @Test
     @DisplayName("Should successfully login seeded Admin and return JWT token")
-    void testAdminLoginSuccess() throws Exception {
+    void shouldLoginSeededAdminAndReturnJwtToken() throws Exception {
         LoginRequest loginRequest = LoginRequest.builder()
-                .email("admin@ecommerce.com")
-                .password("Admin@123456")
+                .email(adminEmail)
+                .password(adminPassword)
                 .build();
 
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post(AUTH_LOGIN_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isString())
-                .andExpect(jsonPath("$.token").isNotEmpty());
+                .andExpect(jsonPath("$." + FIELD_TOKEN).isString())
+                .andExpect(jsonPath("$." + FIELD_TOKEN).isNotEmpty());
     }
 
     @Test
     @DisplayName("Should reject login with bad credentials")
-    void testLoginInvalidCredentials() throws Exception {
+    void shouldRejectLoginWithInvalidCredentials() throws Exception {
         LoginRequest loginRequest = LoginRequest.builder()
-                .email("admin@ecommerce.com")
-                .password("WrongPassword999")
+                .email(adminEmail)
+                .password("InvalidPassword123!")
                 .build();
 
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post(AUTH_LOGIN_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isUnauthorized())
