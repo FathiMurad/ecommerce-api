@@ -1,15 +1,14 @@
-package com.ecommerce.api.controller;
+package com.ecommerce.api.security;
 
-import com.ecommerce.api.dto.request.LoginRequest;
 import com.ecommerce.api.dto.request.ProductRequest;
-import com.ecommerce.api.dto.request.RegisterRequest;
 import com.ecommerce.api.entity.Category;
 import com.ecommerce.api.repository.CategoryRepository;
+import com.ecommerce.api.util.IntegrationTestSupport;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -20,13 +19,17 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 
+import static com.ecommerce.api.util.IntegrationTestSupport.BEARER_PREFIX;
+import static com.ecommerce.api.util.IntegrationTestSupport.HEADER_AUTHORIZATION;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Integration tests verifying public catalog access and role-based access control (RBAC) for product management.
+ * Integration tests verifying public catalog access, category deletion constraints, and role-based access control (RBAC).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -34,13 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CatalogSecurityIntegrationTest {
 
     private static final String PRODUCTS_URL = "/api/products";
-    private static final String AUTH_REGISTER_URL = "/api/auth/register";
-    private static final String AUTH_LOGIN_URL = "/api/auth/login";
-
-    private static final String HEADER_AUTHORIZATION = "Authorization";
-    private static final String BEARER_PREFIX = "Bearer ";
-
-    private static final String FIELD_TOKEN = "token";
+    private static final String CATEGORIES_URL = "/api/categories/";
     private static final String DEFAULT_TEST_PASSWORD = "Password@123";
 
     @Autowired
@@ -49,11 +46,8 @@ class CatalogSecurityIntegrationTest {
     @Autowired
     private CategoryRepository categoryRepository;
 
-    @Value("${app.init.admin.email}")
-    private String adminEmail;
-
-    @Value("${app.init.admin.password}")
-    private String adminPassword;
+    @Autowired
+    private IntegrationTestSupport testSupport;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -73,42 +67,6 @@ class CatalogSecurityIntegrationTest {
                 .categoryId(categoryId)
                 .imageUrls(imageUrls)
                 .build();
-    }
-
-    private String registerCustomerAndGetToken() throws Exception {
-        RegisterRequest register = RegisterRequest.builder()
-                .firstName("Buyer")
-                .lastName("User")
-                .email("buyer.role@example.com")
-                .password(DEFAULT_TEST_PASSWORD)
-                .build();
-
-        MvcResult regResult = mockMvc.perform(post(AUTH_REGISTER_URL)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(register)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        return objectMapper.readTree(regResult.getResponse().getContentAsString())
-                .path(FIELD_TOKEN)
-                .asText();
-    }
-
-    private String obtainAdminToken() throws Exception {
-        LoginRequest adminLogin = LoginRequest.builder()
-                .email(adminEmail)
-                .password(adminPassword)
-                .build();
-
-        MvcResult loginResult = mockMvc.perform(post(AUTH_LOGIN_URL)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(adminLogin)))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        return objectMapper.readTree(loginResult.getResponse().getContentAsString())
-                .path(FIELD_TOKEN)
-                .asText();
     }
 
     @Test
@@ -144,7 +102,9 @@ class CatalogSecurityIntegrationTest {
     @Test
     @DisplayName("RBAC: POST /api/products rejects regular CUSTOMER role with 403 Forbidden")
     void shouldRejectCustomerProductCreationWith403() throws Exception {
-        String customerToken = registerCustomerAndGetToken();
+        String customerToken = testSupport.registerCustomerAndGetToken(
+                mockMvc, "Buyer", "User", "buyer.role@example.com", DEFAULT_TEST_PASSWORD
+        );
         Long categoryId = resolveExistingCategoryId();
 
         ProductRequest productRequest = buildProductRequest(
@@ -169,7 +129,7 @@ class CatalogSecurityIntegrationTest {
     @Test
     @DisplayName("RBAC: POST /api/products succeeds when executed by ADMIN role")
     void shouldCreateProductWhenAuthenticatedAsAdmin() throws Exception {
-        String adminToken = obtainAdminToken();
+        String adminToken = testSupport.obtainAdminToken(mockMvc);
         Long categoryId = resolveExistingCategoryId();
 
         ProductRequest productRequest = buildProductRequest(
@@ -188,5 +148,23 @@ class CatalogSecurityIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Admin Managed Mouse"))
                 .andExpect(jsonPath("$.price").value(49.99));
+    }
+
+    @Test
+    @DisplayName("Deleting a category that still contains products returns 409 Conflict")
+    void shouldReturn409ConflictWhenDeletingCategoryWithProducts() throws Exception {
+        String adminToken = testSupport.obtainAdminToken(mockMvc);
+
+        MvcResult result = mockMvc.perform(get(PRODUCTS_URL).param("size", "1"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode content = objectMapper.readTree(result.getResponse().getContentAsString()).path("content");
+        assertThat(content.isArray() && !content.isEmpty()).isTrue();
+        long categoryWithProductsId = content.get(0).path("categoryId").asLong();
+
+        mockMvc.perform(delete(CATEGORIES_URL + categoryWithProductsId)
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken))
+                .andExpect(status().isConflict());
     }
 }

@@ -1,9 +1,10 @@
-package com.ecommerce.api.controller;
+package com.ecommerce.api.security;
 
 import com.ecommerce.api.dto.request.LoginRequest;
 import com.ecommerce.api.dto.request.RegisterRequest;
 import com.ecommerce.api.entity.User;
 import com.ecommerce.api.repository.UserRepository;
+import com.ecommerce.api.util.IntegrationTestSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,9 +14,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import static com.ecommerce.api.util.IntegrationTestSupport.BEARER_PREFIX;
+import static com.ecommerce.api.util.IntegrationTestSupport.HEADER_AUTHORIZATION;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -27,16 +29,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
-class AuthControllerIntegrationTest {
+class AuthSecurityIntegrationTest {
 
     private static final String AUTH_REGISTER_URL = "/api/auth/register";
     private static final String AUTH_LOGIN_URL = "/api/auth/login";
     private static final String MY_ORDERS_URL = "/api/orders/my-orders";
-
-    private static final String HEADER_AUTHORIZATION = "Authorization";
-    private static final String BEARER_PREFIX = "Bearer ";
-
-    private static final String FIELD_TOKEN = "token";
     private static final String DEFAULT_TEST_PASSWORD = "Password@123";
 
     @Autowired
@@ -44,6 +41,9 @@ class AuthControllerIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private IntegrationTestSupport testSupport;
 
     @Value("${app.init.admin.email}")
     private String adminEmail;
@@ -62,18 +62,6 @@ class AuthControllerIntegrationTest {
                 .build();
     }
 
-    private String registerAndGetToken(RegisterRequest registerRequest) throws Exception {
-        MvcResult result = mockMvc.perform(post(AUTH_REGISTER_URL)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(registerRequest)))
-                .andExpect(status().isCreated())
-                .andReturn();
-
-        return objectMapper.readTree(result.getResponse().getContentAsString())
-                .path(FIELD_TOKEN)
-                .asText();
-    }
-
     @Test
     @DisplayName("Should successfully register a new customer and return JWT token")
     void shouldRegisterNewCustomerAndReturnJwtToken() throws Exception {
@@ -83,8 +71,8 @@ class AuthControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(registerRequest)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$." + FIELD_TOKEN).isString())
-                .andExpect(jsonPath("$." + FIELD_TOKEN).isNotEmpty());
+                .andExpect(jsonPath("$.token").isString())
+                .andExpect(jsonPath("$.token").isNotEmpty());
     }
 
     @Test
@@ -111,19 +99,16 @@ class AuthControllerIntegrationTest {
     @DisplayName("Security: Access with valid JWT token of deactivated user is rejected with 401 Unauthorized")
     void shouldRejectTokenOfDeactivatedUserWith401Unauthorized() throws Exception {
         String email = "deactivated.check@example.com";
-        String token = registerAndGetToken(buildRegisterRequest("Active", "User", email));
+        String token = testSupport.registerCustomerAndGetToken(mockMvc, "Active", "User", email, DEFAULT_TEST_PASSWORD);
 
-        // 1. Verify token works while user is active
         mockMvc.perform(get(MY_ORDERS_URL)
                         .header(HEADER_AUTHORIZATION, BEARER_PREFIX + token))
                 .andExpect(status().isOk());
 
-        // 2. Deactivate user and flush immediately to DB
         User user = userRepository.findByEmail(email).orElseThrow();
         user.setActive(false);
         userRepository.saveAndFlush(user);
 
-        // 3. Same token must now be rejected with 401 Unauthorized
         mockMvc.perform(get(MY_ORDERS_URL)
                         .header(HEADER_AUTHORIZATION, BEARER_PREFIX + token))
                 .andExpect(status().isUnauthorized())
@@ -144,8 +129,8 @@ class AuthControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$." + FIELD_TOKEN).isString())
-                .andExpect(jsonPath("$." + FIELD_TOKEN).isNotEmpty());
+                .andExpect(jsonPath("$.token").isString())
+                .andExpect(jsonPath("$.token").isNotEmpty());
     }
 
     @Test
