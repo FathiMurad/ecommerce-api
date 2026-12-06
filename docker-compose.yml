@@ -27,7 +27,7 @@ services:
     container_name: ecommerce-api
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${DB_NAME:?Database name is required}
       SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:?Database username is required}
