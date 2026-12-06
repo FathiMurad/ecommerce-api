@@ -43,6 +43,19 @@ A production-minded, secure, and containerized backend REST API for an enterpris
 - **Single-Instance State**: Rate limiter buckets and `@Scheduled` jobs run in-memory/per-node; multi-instance horizontal scaling would require distributed rate limiting (e.g., Redis) and distributed scheduler locks (e.g., ShedLock).
 - **Actuator Exposure**: `/actuator/prometheus` is publicly accessible for local/portfolio monitoring and should be restricted at the network or ingress layer in production.
 
+
+---
+
+## Future Enhancements
+
+To keep the core architecture focused and thoroughly tested, the following features are scoped for future iterations:
+
+- **Selective Item Checkout (Partial Cart Checkout)**: Allow customers to select specific cart items for checkout (`selectedProductIds`) rather than converting the entire active cart in a single order, keeping unselected items intact for later purchase.
+- **User Profile & Account Management (`UserController`)**: Endpoints for authenticated users to view and update profile details (`GET /api/users/me`, `PATCH /api/users/me`), change passwords (`PATCH /api/users/me/password`), and administrative endpoints to activate or deactivate user accounts using the existing `active` field.
+- **Product Ratings & Sales Metrics**: Verified buyer reviews, star-rating aggregation, and total purchase count tracking per product (updated asynchronously via `OrderPlacedEvent`) to support popularity sorting and social proof.
+- **Advanced Catalog Search & Filtering**: Multi-criteria filtering (price range, stock availability, keyword search) implemented cleanly with Spring Data JPA `Specification`.
+- **Refresh Token Rotation**: Short-lived JWT access tokens paired with revocable refresh tokens for extended session security.
+
 ---
 
 ## Tech Stack
