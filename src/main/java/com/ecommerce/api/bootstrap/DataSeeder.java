@@ -117,7 +117,7 @@ public class DataSeeder implements CommandLineRunner {
             createInitialCartForUser(savedUser);
         }
 
-        log.info("Default {} initialized with email={}", role.name(), normalizedEmail);
+        log.info("Default {} initialized with user id={}", role.name(), savedUser.getId());
     }
 
     private User createAndSaveUser(String firstName, String lastName, String email, String rawPassword, Role role) {
@@ -141,8 +141,9 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void seedSupermarketCatalog() {
-        if (categoryRepository.count() > 0) {
-            log.info("Catalog categories already exist ({} found). Skipping catalog seeding.", categoryRepository.count());
+        long existingCategoriesCount = categoryRepository.count();
+        if (existingCategoriesCount > 0) {
+            log.info("Catalog categories already exist ({} found). Skipping catalog seeding.", existingCategoriesCount);
             return;
         }
 
