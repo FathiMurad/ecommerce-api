@@ -32,10 +32,10 @@ public class OrderEventListener {
         this.processedEventCount.incrementAndGet();
 
         log.info(
-                "Processing OrderPlacedEvent asynchronously on thread [{}]: trackingNumber={}, email={}, totalAmount={}",
+                "Processing OrderPlacedEvent asynchronously on thread [{}]: orderId={}, trackingNumber={}, totalAmount={}",
                 executionThreadName,
+                event.orderId(),
                 event.trackingNumber(),
-                event.customerEmail(),
                 event.totalAmount()
         );
 
@@ -59,7 +59,7 @@ public class OrderEventListener {
     }
 
     private void simulateEmailNotification(OrderPlacedEvent event) {
-        log.info("Order confirmation email sent to {} for trackingNumber={}", event.customerEmail(), event.trackingNumber());
+        log.info("Order confirmation email sent for orderId={}, trackingNumber={}", event.orderId(), event.trackingNumber());
     }
 
     private void simulateAuditLogging(OrderPlacedEvent event) {
