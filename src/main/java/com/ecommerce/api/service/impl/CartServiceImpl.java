@@ -64,7 +64,7 @@ class CartServiceImpl implements CartService {
 
         Cart cart = existingCart.orElseGet(() -> cartResolver.createCart(user));
         cart.addProduct(product, request.quantity());
-        log.info("Added product id={} quantity={} to cart id={}", product.getId(), request.quantity(), cart.getId());
+        log.info("Added product id={}, quantity={} to cart id={}", product.getId(), request.quantity(), cart.getId());
 
         return CartResponse.fromEntity(cart);
     }
@@ -84,7 +84,7 @@ class CartServiceImpl implements CartService {
 
         targetItem.setQuantity(request.quantity());
         cart.markActive();
-        log.info("Updated product id={} quantity to {} in cart id={}", productId, request.quantity(), cart.getId());
+        log.info("Updated product id={}, quantity={} in cart id={}", productId, request.quantity(), cart.getId());
 
         return CartResponse.fromEntity(cart);
     }

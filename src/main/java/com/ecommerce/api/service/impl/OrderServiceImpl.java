@@ -217,6 +217,11 @@ class OrderServiceImpl implements OrderService {
                     payment.setStatus(PaymentStatus.FAILED);
                     payment.setFailureReason("Order cancelled before payment completion.");
                     paymentRepository.save(payment);
+                    log.info(
+                            "Marked pending payment transactionId={} as FAILED on cancellation of order trackingNumber={}",
+                            payment.getTransactionId(),
+                            order.getTrackingNumber()
+                    );
                 }
             }
         });

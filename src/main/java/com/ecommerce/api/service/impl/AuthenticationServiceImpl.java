@@ -96,7 +96,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
             }
 
             User authenticatedUser = securityUser.getUser();
-            log.info("User authenticated successfully: userId={}", authenticatedUser.getId());
+            log.info("User authenticated successfully for user id={}", authenticatedUser.getId());
 
             return issueToken(authenticatedUser);
         } catch (AuthenticationException ex) {
