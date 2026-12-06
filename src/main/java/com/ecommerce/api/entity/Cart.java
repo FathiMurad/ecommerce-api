@@ -27,6 +27,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -95,13 +96,13 @@ public class Cart {
             return;
         }
 
-        CartItem existingItem = findItemByProductId(product.getId());
-        if (existingItem != null) {
-            existingItem.setQuantity(existingItem.getQuantity() + quantity);
-        } else {
-            CartItem newItem = CartItem.builder().cart(this).product(product).quantity(quantity).build();
-            this.items.add(newItem);
-        }
+        findItemByProductId(product.getId()).ifPresentOrElse(
+                existingItem -> existingItem.setQuantity(existingItem.getQuantity() + quantity),
+                () -> {
+                    CartItem newItem = CartItem.builder().cart(this).product(product).quantity(quantity).build();
+                    this.items.add(newItem);
+                }
+        );
         markActive();
     }
 
@@ -110,12 +111,11 @@ public class Cart {
             return;
         }
 
-        CartItem itemToRemove = findItemByProductId(productId);
-        if (itemToRemove != null) {
+        findItemByProductId(productId).ifPresent(itemToRemove -> {
             this.items.remove(itemToRemove);
             itemToRemove.setCart(null);
             markActive();
-        }
+        });
     }
 
     public BigDecimal calculateTotalAmount() {
@@ -141,17 +141,13 @@ public class Cart {
         markActive();
     }
 
-    private CartItem findItemByProductId(Long productId) {
+    public Optional<CartItem> findItemByProductId(Long productId) {
         if (productId == null) {
-            return null;
+            return Optional.empty();
         }
 
-        for (CartItem item : this.items) {
-            if (item.getProduct() != null && productId.equals(item.getProduct().getId())) {
-                return item;
-            }
-        }
-
-        return null;
+        return this.items.stream()
+                .filter(item -> item.getProduct() != null && productId.equals(item.getProduct().getId()))
+                .findFirst();
     }
 }

@@ -54,10 +54,10 @@ class CartServiceImpl implements CartService {
         Product product = productRepository.getWithImagesOrThrow(request.productId());
         Optional<Cart> existingCart = findExistingCart(user, cartToken);
 
-        CartItem existingItem = existingCart
-                .map(cart -> findCartItem(cart, product.getId()))
-                .orElse(null);
-        long existingQuantity = existingItem != null ? existingItem.getQuantity() : 0L;
+        long existingQuantity = existingCart
+                .flatMap(cart -> cart.findItemByProductId(product.getId()))
+                .map(item -> (long) item.getQuantity())
+                .orElse(0L);
 
         long targetQuantity = existingQuantity + request.quantity();
         validateStockAvailability(product, targetQuantity);
@@ -77,7 +77,8 @@ class CartServiceImpl implements CartService {
 
         Cart cart = findExistingCart(user, cartToken)
                 .orElseThrow(() -> new ResourceNotFoundException("Item with product id " + productId + " not found in cart."));
-        CartItem targetItem = findCartItemOrThrow(cart, productId);
+        CartItem targetItem = cart.findItemByProductId(productId)
+                .orElseThrow(() -> new ResourceNotFoundException("Item with product id " + productId + " not found in cart."));
 
         Product product = productRepository.getOrThrow(productId);
         validateStockAvailability(product, (long) request.quantity());
@@ -133,24 +134,5 @@ class CartServiceImpl implements CartService {
             );
             throw InsufficientStockException.of(product, requestedQuantity);
         }
-    }
-
-    private CartItem findCartItem(Cart cart, Long productId) {
-        for (CartItem item : cart.getItems()) {
-            if (item.getProduct() != null && productId.equals(item.getProduct().getId())) {
-                return item;
-            }
-        }
-
-        return null;
-    }
-
-    private CartItem findCartItemOrThrow(Cart cart, Long productId) {
-        CartItem item = findCartItem(cart, productId);
-        if (item == null) {
-            throw new ResourceNotFoundException("Item with product id " + productId + " not found in cart.");
-        }
-
-        return item;
     }
 }

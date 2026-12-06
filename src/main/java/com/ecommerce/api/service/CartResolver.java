@@ -97,31 +97,23 @@ public class CartResolver {
             Product product = guestItem.getProduct();
             int guestQty = guestItem.getQuantity();
 
-            CartItem existingItem = findCartItem(userCart, product.getId());
-            if (existingItem != null) {
-                long totalQty = (long) existingItem.getQuantity() + guestQty;
-                int finalQty = (int) Math.min(totalQty, (long) product.getStockQuantity());
-                if (finalQty <= 0) {
-                    userCart.removeProduct(product.getId());
-                } else {
-                    existingItem.setQuantity(finalQty);
-                }
-            } else {
-                int finalQty = Math.min(guestQty, product.getStockQuantity());
-                if (finalQty > 0) {
-                    userCart.addProduct(product, finalQty);
-                }
-            }
+            userCart.findItemByProductId(product.getId()).ifPresentOrElse(
+                    existingItem -> {
+                        long totalQty = (long) existingItem.getQuantity() + guestQty;
+                        int finalQty = (int) Math.min(totalQty, (long) product.getStockQuantity());
+                        if (finalQty <= 0) {
+                            userCart.removeProduct(product.getId());
+                        } else {
+                            existingItem.setQuantity(finalQty);
+                        }
+                    },
+                    () -> {
+                        int finalQty = Math.min(guestQty, product.getStockQuantity());
+                        if (finalQty > 0) {
+                            userCart.addProduct(product, finalQty);
+                        }
+                    }
+            );
         }
-    }
-
-    private CartItem findCartItem(Cart cart, Long productId) {
-        for (CartItem item : cart.getItems()) {
-            if (item.getProduct() != null && productId.equals(item.getProduct().getId())) {
-                return item;
-            }
-        }
-
-        return null;
     }
 }
