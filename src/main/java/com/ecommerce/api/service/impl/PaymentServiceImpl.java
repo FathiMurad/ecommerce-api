@@ -7,6 +7,7 @@ import com.ecommerce.api.entity.Order;
 import com.ecommerce.api.entity.Payment;
 import com.ecommerce.api.entity.User;
 import com.ecommerce.api.entity.enums.OrderStatus;
+import com.ecommerce.api.entity.enums.PaymentMethod;
 import com.ecommerce.api.entity.enums.PaymentStatus;
 import com.ecommerce.api.exception.BusinessRuleViolationException;
 import com.ecommerce.api.exception.ConflictException;
@@ -80,15 +81,7 @@ class PaymentServiceImpl implements PaymentService {
             payment.setAmount(chargeAmount);
             payment.setPaymentMethod(request.paymentMethod());
 
-            boolean isDeclined = request.cardNumber() != null && request.cardNumber().endsWith("0000");
-            Outcome outcome = isDeclined
-                    ? new Outcome(
-                    PaymentStatus.FAILED,
-                    null,
-                    "Card declined by issuing bank (insufficient funds / test decline)",
-                    "declined"
-            )
-                    : new Outcome(PaymentStatus.COMPLETED, OrderStatus.CONFIRMED, null, "approved");
+            Outcome outcome = evaluateGatewayOutcome(request);
 
             PaymentResponse response = finalizePayment(payment, order, outcome, currentFailures);
             outcomeLabel = outcome.metricLabel();
@@ -97,6 +90,25 @@ class PaymentServiceImpl implements PaymentService {
             sample.stop(meterRegistry.timer("ecommerce.payment.processing.time", "outcome", outcomeLabel));
             meterRegistry.counter("ecommerce.payments.processed", "outcome", outcomeLabel).increment();
         }
+    }
+
+    private Outcome evaluateGatewayOutcome(PaymentRequest request) {
+        boolean isCardPayment = request.paymentMethod() == PaymentMethod.CREDIT_CARD
+                || request.paymentMethod() == PaymentMethod.DEBIT_CARD;
+        boolean isDeclined = isCardPayment
+                && request.cardNumber() != null
+                && request.cardNumber().endsWith("0000");
+
+        if (isDeclined) {
+            return new Outcome(
+                    PaymentStatus.FAILED,
+                    null,
+                    "Card declined by issuing bank (insufficient funds / test decline)",
+                    "declined"
+            );
+        }
+
+        return new Outcome(PaymentStatus.COMPLETED, OrderStatus.CONFIRMED, null, "approved");
     }
 
     private PaymentResponse finalizePayment(Payment payment, Order order, Outcome outcome, int currentFailures) {
