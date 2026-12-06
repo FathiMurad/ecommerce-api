@@ -34,3 +34,5 @@ build/
 
 # Environment configuration (contains local secrets)
 .env
+.env.*
+!.env.example
