@@ -70,7 +70,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         } catch (Exception ex) {
             // Leave context unauthenticated so public routes proceed and protected routes trigger 401
-            log.debug("JWT authentication filter could not establish authentication context: {}", ex.getMessage());
+            log.debug("JWT authentication failed ({}); request remains unauthenticated.", ex.getClass().getSimpleName());
         }
 
         filterChain.doFilter(request, response);
