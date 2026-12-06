@@ -4,9 +4,10 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 import java.util.Arrays;
+import java.util.Locale;
 
 /**
- * Defines supported payment channels for settling customer order transactions.
+ - Defines supported payment channels for settling customer order transactions.
  */
 public enum PaymentMethod {
     CREDIT_CARD,
@@ -25,7 +26,7 @@ public enum PaymentMethod {
             return null;
         }
 
-        String normalized = value.trim().toUpperCase().replace("-", "_").replace(" ", "_");
+        String normalized = value.trim().toUpperCase(Locale.ROOT).replace("-", "_").replace(" ", "_");
 
         for (PaymentMethod method : values()) {
             if (method.name().equals(normalized)) {

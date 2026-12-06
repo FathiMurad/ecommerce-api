@@ -5,11 +5,12 @@ import com.fasterxml.jackson.annotation.JsonValue;
 
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Defines order lifecycle states and encapsulates valid state transition rules.
+ - Defines order lifecycle states and encapsulates valid state transition rules.
  */
 public enum OrderStatus {
     PENDING,
@@ -48,7 +49,7 @@ public enum OrderStatus {
             return null;
         }
 
-        String normalized = value.trim().toUpperCase();
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
 
         for (OrderStatus status : values()) {
             if (status.name().equals(normalized)) {
