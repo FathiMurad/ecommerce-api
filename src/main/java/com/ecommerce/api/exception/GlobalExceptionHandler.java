@@ -1,6 +1,7 @@
 package com.ecommerce.api.exception;
 
 import com.ecommerce.api.dto.response.ErrorResponse;
+import com.ecommerce.api.security.SecurityUser;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
@@ -187,7 +188,10 @@ public class GlobalExceptionHandler {
             return buildResponse(HttpStatus.UNAUTHORIZED, "Full authentication is required to access this resource.");
         }
 
-        log.warn("Access denied for user={}: {}", auth.getName(), ex.getMessage());
+        Object userIdentifier = (auth.getPrincipal() instanceof SecurityUser securityUser)
+                ? securityUser.getUser().getId()
+                : "unknown";
+        log.warn("Access denied for user id={}: {}", userIdentifier, ex.getMessage());
         return buildResponse(HttpStatus.FORBIDDEN, "Access denied: You do not possess the required permissions.");
     }
 
