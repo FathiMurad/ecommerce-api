@@ -3,7 +3,7 @@ package com.ecommerce.api.security.ratelimit;
 /**
  * Thread-safe token bucket implementation for rate limiting requests over time.
  */
-public class TokenBucket {
+class TokenBucket {
 
     private static final double NANOS_PER_SECOND = 1_000_000_000.0;
 
@@ -12,14 +12,14 @@ public class TokenBucket {
     private double availableTokens;
     private long lastRefillTimestampNanos;
 
-    public TokenBucket(long capacity, double refillTokensPerSecond) {
+    TokenBucket(long capacity, double refillTokensPerSecond) {
         this.capacity = capacity;
         this.refillTokensPerSecond = refillTokensPerSecond;
         this.availableTokens = capacity;
         this.lastRefillTimestampNanos = System.nanoTime();
     }
 
-    public synchronized boolean tryConsume() {
+    synchronized boolean tryConsume() {
         refill();
         if (availableTokens >= 1.0) {
             availableTokens -= 1.0;
@@ -28,7 +28,7 @@ public class TokenBucket {
         return false;
     }
 
-    public synchronized long getSecondsUntilNextToken() {
+    synchronized long getSecondsUntilNextToken() {
         refill();
         if (availableTokens >= 1.0) {
             return 0;
@@ -37,7 +37,7 @@ public class TokenBucket {
         return Math.max(1, (long) Math.ceil(missing / refillTokensPerSecond));
     }
 
-    public synchronized long getAvailableTokens() {
+    synchronized long getAvailableTokens() {
         refill();
         return (long) Math.floor(availableTokens);
     }
