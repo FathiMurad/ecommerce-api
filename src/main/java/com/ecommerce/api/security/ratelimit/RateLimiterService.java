@@ -92,8 +92,7 @@ public class RateLimiterService {
             long secondsRemaining = Duration.between(Instant.now(), state.lockedUntil()).getSeconds();
             if (secondsRemaining > 0) {
                 log.warn(
-                        "Login blocked by email/IP lockout policy for email={} from IP={}. Retry-After: {}s",
-                        normalizedEmail,
+                        "Login blocked by email/IP lockout policy from IP={}. Retry-After: {}s",
                         clientIp,
                         secondsRemaining
                 );

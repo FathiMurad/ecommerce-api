@@ -62,7 +62,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authToken);
                 } else if (!userDetails.isEnabled()) {
-                    log.warn("Blocked JWT access for deactivated user: {}", userEmail);
+                    Object userIdentifier = (userDetails instanceof SecurityUser securityUser)
+                            ? securityUser.getUser().getId()
+                            : "unknown";
+                    log.warn("Blocked JWT access for deactivated user id={}", userIdentifier);
                 }
             }
         } catch (Exception ex) {
