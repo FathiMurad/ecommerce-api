@@ -22,7 +22,7 @@ A production-minded, secure, and containerized backend REST API for an enterpris
 - **Resilient Payment & Lifecycle Management**: Single payment record per order with Luhn and expiry validation, automatic order cancellation and stock restoration after 5 consecutive payment declines, scheduled expiration of unpaid `PENDING` orders after 30 minutes (`PendingOrderExpiryJob`), and automatic `REFUNDED` transition when a paid order is cancelled.
 - **Caching & Lazy Guest Cart Lifecycle**: Caffeine product catalog cache (2-minute TTL with immediate eviction on checkout, cancellation, or product updates) and lazy guest cart persistence with explicit mutation activity timestamps (`markActive()`) and daily cleanup of carts inactive for over 30 days (`GuestCartCleanupJob`).
 - **Containerized Infrastructure**: Multi-stage Docker build running under an unprivileged user (`appuser`), orchestrated alongside PostgreSQL with automated health checks.
-- **Automated Quality Gate**: 59 automated integration and service tests using `MockMvc` against a live PostgreSQL instance, verified via GitHub Actions CI.
+- **Automated Quality Gate**: 60 automated integration and service tests using `MockMvc` against a live PostgreSQL instance, verified via GitHub Actions CI.
 
 ---
 
@@ -70,7 +70,7 @@ To keep the core architecture focused and thoroughly tested, the following featu
 | **Observability** | Micrometer, Prometheus Metrics Registry, Spring Boot Actuator |
 | **API Documentation** | OpenAPI 3.1 / Swagger UI (`springdoc-openapi` 3.2.0) |
 | **Containerization** | Docker (Multi-stage build, Alpine JRE 21), Docker Compose |
-| **Testing** | JUnit 5, MockMvc, AssertJ, Spring Boot TestContext (59 tests) |
+| **Testing** | JUnit 5, MockMvc, AssertJ, Spring Boot TestContext (60 tests) |
 | **CI/CD** | GitHub Actions Pipeline |
 
 ---
