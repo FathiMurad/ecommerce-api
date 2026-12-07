@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 import java.util.Arrays;
+import java.util.Locale;
 
 /**
  * Defines role-based access control (RBAC) authority levels for system users.
@@ -23,7 +24,7 @@ public enum Role {
             return null;
         }
 
-        String normalized = value.trim().toUpperCase();
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
 
         for (Role role : values()) {
             if (role.name().equals(normalized)) {

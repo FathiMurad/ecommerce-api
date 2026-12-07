@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 import java.util.Arrays;
+import java.util.Locale;
 
 /**
  * Defines settlement and authorization states of a payment transaction attempt.
@@ -25,7 +26,7 @@ public enum PaymentStatus {
             return null;
         }
 
-        String normalized = value.trim().toUpperCase();
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
 
         for (PaymentStatus status : values()) {
             if (status.name().equals(normalized)) {
