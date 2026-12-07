@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- - Defines order lifecycle states and encapsulates valid state transition rules.
+ * Defines order lifecycle states and encapsulates valid state transition rules.
  */
 public enum OrderStatus {
     PENDING,

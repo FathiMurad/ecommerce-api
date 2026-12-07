@@ -7,7 +7,7 @@ import java.util.Arrays;
 import java.util.Locale;
 
 /**
- - Defines supported payment channels for settling customer order transactions.
+ * Defines supported payment channels for settling customer order transactions.
  */
 public enum PaymentMethod {
     CREDIT_CARD,
