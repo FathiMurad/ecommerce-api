@@ -106,7 +106,7 @@ class AuthSecurityIntegrationTest {
                 .andExpect(status().isOk());
 
         User user = userRepository.findByEmail(email).orElseThrow();
-        user.setActive(false);
+        user.deactivate();
         userRepository.saveAndFlush(user);
 
         mockMvc.perform(get(MY_ORDERS_URL)
