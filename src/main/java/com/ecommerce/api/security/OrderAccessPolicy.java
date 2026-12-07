@@ -25,7 +25,7 @@ public class OrderAccessPolicy {
 
         if (!isOwner && !isAdmin) {
             // Return 404 instead of 403 to prevent leaking whether a tracking number exists
-            throw new ResourceNotFoundException("Order not found with tracking number: " + order.getTrackingNumber());
+            throw new ResourceNotFoundException("Order not found.");
         }
     }
 }

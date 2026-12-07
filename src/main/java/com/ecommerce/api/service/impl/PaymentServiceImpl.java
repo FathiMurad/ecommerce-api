@@ -68,7 +68,7 @@ class PaymentServiceImpl implements PaymentService {
         int currentFailures = payment.getFailedAttempts() != null ? payment.getFailedAttempts() : 0;
         if (currentFailures >= MAX_FAILED_ATTEMPTS) {
             throw new ConflictException(
-                    "Maximum payment retry attempts (" + MAX_FAILED_ATTEMPTS + ") exceeded for order: " + order.getTrackingNumber()
+                    "Maximum payment retry attempts (" + MAX_FAILED_ATTEMPTS + ") exceeded for order."
             );
         }
 
@@ -119,15 +119,15 @@ class PaymentServiceImpl implements PaymentService {
             int updatedFailures = currentFailures + 1;
             payment.setFailedAttempts(updatedFailures);
             log.warn(
-                    "Payment declined for trackingNumber={}, transactionId={}, attempt={}",
-                    order.getTrackingNumber(),
+                    "Payment declined for orderId={}, transactionId={}, attempt={}",
+                    order.getId(),
                     payment.getTransactionId(),
                     updatedFailures
             );
         } else {
             log.info(
-                    "Payment completed successfully for trackingNumber={}, transactionId={}, amount={}",
-                    order.getTrackingNumber(),
+                    "Payment completed successfully for orderId={}, transactionId={}, amount={}",
+                    order.getId(),
                     payment.getTransactionId(),
                     payment.getAmount()
             );
@@ -141,9 +141,9 @@ class PaymentServiceImpl implements PaymentService {
                 && savedPayment.getFailedAttempts() != null
                 && savedPayment.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
             log.warn(
-                    "Maximum payment retry attempts ({}) reached for trackingNumber={}. Cancelling order and restoring stock.",
+                    "Maximum payment retry attempts ({}) reached for orderId={}. Cancelling order and restoring stock.",
                     MAX_FAILED_ATTEMPTS,
-                    order.getTrackingNumber()
+                    order.getId()
             );
             orderService.updateOrderStatus(order.getTrackingNumber(), OrderStatus.CANCELLED);
         }

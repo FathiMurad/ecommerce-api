@@ -18,10 +18,9 @@ public class OrderEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleOrderPlaced(OrderPlacedEvent event) {
         log.info(
-                "Processing OrderPlacedEvent asynchronously on thread [{}]: orderId={}, trackingNumber={}, totalAmount={}",
+                "Processing OrderPlacedEvent asynchronously on thread [{}]: orderId={}, totalAmount={}",
                 Thread.currentThread().getName(),
                 event.orderId(),
-                event.trackingNumber(),
                 event.totalAmount()
         );
 
@@ -30,14 +29,13 @@ public class OrderEventListener {
     }
 
     private void simulateEmailNotification(OrderPlacedEvent event) {
-        log.info("Order confirmation email sent for orderId={}, trackingNumber={}", event.orderId(), event.trackingNumber());
+        log.info("Order confirmation email sent for orderId={}", event.orderId());
     }
 
     private void simulateAuditLogging(OrderPlacedEvent event) {
         log.info(
-                "Financial audit entry recorded for orderId={}, trackingNumber={}, amount={}",
+                "Financial audit entry recorded for orderId={}, amount={}",
                 event.orderId(),
-                event.trackingNumber(),
                 event.totalAmount()
         );
     }

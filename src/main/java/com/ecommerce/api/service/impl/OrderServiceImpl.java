@@ -170,7 +170,7 @@ class OrderServiceImpl implements OrderService {
 
         Order order = orderRepository.getByTrackingNumberOrThrow(trackingNumber.trim());
         if (order.getStatus() != OrderStatus.PENDING) {
-            log.info("Skipping expiry for trackingNumber={}: status is already {}", trackingNumber, order.getStatus());
+            log.info("Skipping expiry for orderId={}: status is already {}", order.getId(), order.getStatus());
             return false;
         }
 
@@ -194,7 +194,7 @@ class OrderServiceImpl implements OrderService {
             afterCommit(() -> meterRegistry.counter("ecommerce.orders.cancelled").increment());
         }
 
-        log.info("Order status updated for trackingNumber={}: {} -> {}", order.getTrackingNumber(), currentStatus, newStatus);
+        log.info("Order status updated for orderId={}: {} -> {}", order.getId(), currentStatus, newStatus);
         return updatedOrder;
     }
 
@@ -209,18 +209,18 @@ class OrderServiceImpl implements OrderService {
                     payment.setStatus(PaymentStatus.REFUNDED);
                     paymentRepository.save(payment);
                     log.info(
-                            "Marked payment transactionId={} as REFUNDED on cancellation of order trackingNumber={}",
+                            "Marked payment transactionId={} as REFUNDED on cancellation of orderId={}",
                             payment.getTransactionId(),
-                            order.getTrackingNumber()
+                            order.getId()
                     );
                 } else if (payment.getStatus() == PaymentStatus.PENDING) {
                     payment.setStatus(PaymentStatus.FAILED);
                     payment.setFailureReason("Order cancelled before payment completion.");
                     paymentRepository.save(payment);
                     log.info(
-                            "Marked pending payment transactionId={} as FAILED on cancellation of order trackingNumber={}",
+                            "Marked pending payment transactionId={} as FAILED on cancellation of orderId={}",
                             payment.getTransactionId(),
-                            order.getTrackingNumber()
+                            order.getId()
                     );
                 }
             }
@@ -302,9 +302,8 @@ class OrderServiceImpl implements OrderService {
 
     private void notifyOrderPlaced(Order order) {
         log.info(
-                "Order created successfully: orderId={}, trackingNumber={}, totalAmount={}, status={}",
+                "Order created successfully: orderId={}, totalAmount={}, status={}",
                 order.getId(),
-                order.getTrackingNumber(),
                 order.getTotalAmount(),
                 order.getStatus()
         );
@@ -326,10 +325,10 @@ class OrderServiceImpl implements OrderService {
                 throw ResourceNotFoundException.of("Product", productId);
             }
             log.info(
-                    "Restored stock for product id={} by quantity={} from cancelled order trackingNumber={}",
+                    "Restored stock for product id={} by quantity={} from cancelled orderId={}",
                     productId,
                     item.getQuantity(),
-                    order.getTrackingNumber()
+                    order.getId()
             );
         }
     }

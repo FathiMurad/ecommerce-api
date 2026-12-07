@@ -31,6 +31,6 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     default Order getByTrackingNumberOrThrow(String trackingNumber) {
         return findByTrackingNumberWithItems(trackingNumber)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found with tracking number: " + trackingNumber));
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found."));
     }
 }

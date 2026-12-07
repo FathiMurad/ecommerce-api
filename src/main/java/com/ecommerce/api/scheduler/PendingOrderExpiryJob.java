@@ -44,10 +44,10 @@ public class PendingOrderExpiryJob {
             try {
                 if (orderService.cancelIfPending(order.getTrackingNumber())) {
                     cancelledCount++;
-                    log.warn("Cancelled expired PENDING order trackingNumber={} created at {}", order.getTrackingNumber(), order.getCreatedAt());
+                    log.warn("Cancelled expired PENDING orderId={} created at {}", order.getId(), order.getCreatedAt());
                 }
             } catch (Exception ex) {
-                log.error("Failed to cancel expired PENDING order trackingNumber={}: {}", order.getTrackingNumber(), ex.getMessage(), ex);
+                log.error("Failed to cancel expired PENDING orderId={}: {}", order.getId(), ex.getMessage(), ex);
             }
         }
 
