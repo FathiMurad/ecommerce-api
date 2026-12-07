@@ -13,6 +13,7 @@ import com.ecommerce.api.entity.Product;
 import com.ecommerce.api.entity.User;
 import com.ecommerce.api.entity.enums.OrderStatus;
 import com.ecommerce.api.entity.enums.PaymentStatus;
+import com.ecommerce.api.entity.enums.Role;
 import com.ecommerce.api.event.OrderPlacedEvent;
 import com.ecommerce.api.exception.BadRequestException;
 import com.ecommerce.api.exception.BusinessRuleViolationException;
@@ -102,7 +103,10 @@ class OrderServiceImpl implements OrderService {
         Order order = orderRepository.getByTrackingNumberOrThrow(trackingNumber.trim());
         orderAccessPolicy.assertCanAccess(order, viewer);
 
-        return OrderResponse.fromEntity(order);
+        boolean isAdmin = viewer != null && viewer.getRole() == Role.ROLE_ADMIN;
+        boolean includeCustomerDetails = order.getUser() != null || isAdmin;
+
+        return OrderResponse.fromEntity(order, includeCustomerDetails);
     }
 
     @Override

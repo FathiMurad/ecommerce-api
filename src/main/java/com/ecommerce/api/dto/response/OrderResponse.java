@@ -26,6 +26,10 @@ public record OrderResponse(
         LocalDateTime createdAt
 ) {
     public static OrderResponse fromEntity(Order order) {
+        return fromEntity(order, true);
+    }
+
+    public static OrderResponse fromEntity(Order order, boolean includeCustomerDetails) {
         Objects.requireNonNull(order, "Order entity cannot be null");
 
         List<OrderItemResponse> itemResponses = new ArrayList<>();
@@ -38,9 +42,9 @@ public record OrderResponse(
         return new OrderResponse(
                 order.getId(),
                 order.getTrackingNumber(),
-                order.getCustomerName(),
-                order.getCustomerEmail(),
-                order.getShippingAddress(),
+                includeCustomerDetails ? order.getCustomerName() : null,
+                includeCustomerDetails ? order.getCustomerEmail() : null,
+                includeCustomerDetails ? order.getShippingAddress() : null,
                 order.getStatus(),
                 order.getTotalAmount(),
                 Collections.unmodifiableList(itemResponses),

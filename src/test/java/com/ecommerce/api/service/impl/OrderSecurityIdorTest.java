@@ -1,5 +1,6 @@
 package com.ecommerce.api.service.impl;
 
+import com.ecommerce.api.dto.response.OrderResponse;
 import com.ecommerce.api.entity.Order;
 import com.ecommerce.api.entity.User;
 import com.ecommerce.api.entity.enums.Role;
@@ -16,13 +17,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Unit tests verifying IDOR prevention and role-based access enforcement on order retrieval.
+ * Unit tests verifying IDOR prevention, role-based access enforcement, and guest PII redaction on order retrieval.
  */
 @ExtendWith(MockitoExtension.class)
 class OrderSecurityIdorTest {
@@ -51,6 +54,9 @@ class OrderSecurityIdorTest {
                 .id(id)
                 .trackingNumber(trackingNumber)
                 .user(owner)
+                .customerName("Jane Doe")
+                .customerEmail("jane@test.com")
+                .shippingAddress("123 Main St")
                 .items(new ArrayList<>())
                 .build();
     }
@@ -73,7 +79,24 @@ class OrderSecurityIdorTest {
     }
 
     @Test
-    @DisplayName("Admin must be allowed to access any user's order")
+    @DisplayName("Owner must receive full customer details when retrieving their registered order")
+    void shouldReturnCustomerDetailsToRegisteredOrderOwner() {
+        User owner = buildUser(1L, "owner@test.com", Role.ROLE_CUSTOMER);
+        Order order = buildOrder(10L, CUSTOMER_ORDER_TRACKING, owner);
+
+        when(orderRepository.getByTrackingNumberOrThrow(CUSTOMER_ORDER_TRACKING)).thenReturn(order);
+
+        OrderResponse response = orderService.getOrderByTrackingNumber(CUSTOMER_ORDER_TRACKING, owner);
+
+        assertNotNull(response);
+        assertEquals("Jane Doe", response.customerName());
+        assertEquals("jane@test.com", response.customerEmail());
+        assertEquals("123 Main St", response.shippingAddress());
+        verify(orderAccessPolicy).assertCanAccess(order, owner);
+    }
+
+    @Test
+    @DisplayName("Admin must be allowed to access any user's order with full customer details")
     void shouldAllowAdminToAccessAnyOrder() {
         User owner = buildUser(1L, "owner@test.com", Role.ROLE_CUSTOMER);
         User admin = buildUser(99L, "admin@test.com", Role.ROLE_ADMIN);
@@ -81,19 +104,30 @@ class OrderSecurityIdorTest {
 
         when(orderRepository.getByTrackingNumberOrThrow(CUSTOMER_ORDER_TRACKING)).thenReturn(order);
 
-        assertDoesNotThrow(() -> orderService.getOrderByTrackingNumber(CUSTOMER_ORDER_TRACKING, admin));
+        OrderResponse response = orderService.getOrderByTrackingNumber(CUSTOMER_ORDER_TRACKING, admin);
+
+        assertNotNull(response);
+        assertEquals("Jane Doe", response.customerName());
+        assertEquals("jane@test.com", response.customerEmail());
+        assertEquals("123 Main St", response.shippingAddress());
         verify(orderAccessPolicy).assertCanAccess(order, admin);
     }
 
     @Test
-    @DisplayName("Guest should be allowed to access guest order via tracking number")
-    void shouldAllowAccessToGuestOrder() {
+    @DisplayName("Guest order lookup must redact customer PII while returning order items and status")
+    void shouldRedactCustomerPiiOnGuestOrderLookup() {
         String guestTrackingNumber = "ORD-GUEST12345";
         Order guestOrder = buildOrder(11L, guestTrackingNumber, null);
 
         when(orderRepository.getByTrackingNumberOrThrow(guestTrackingNumber)).thenReturn(guestOrder);
 
-        assertDoesNotThrow(() -> orderService.getOrderByTrackingNumber(guestTrackingNumber, null));
+        OrderResponse response = orderService.getOrderByTrackingNumber(guestTrackingNumber, null);
+
+        assertNotNull(response);
+        assertEquals(guestTrackingNumber, response.trackingNumber());
+        assertNull(response.customerName());
+        assertNull(response.customerEmail());
+        assertNull(response.shippingAddress());
         verify(orderAccessPolicy).assertCanAccess(guestOrder, null);
     }
 }
