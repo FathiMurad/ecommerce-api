@@ -2,6 +2,7 @@ package com.ecommerce.api.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.AuthenticationException;
@@ -15,10 +16,13 @@ import java.io.IOException;
  * attempts to access a protected endpoint.
  */
 @Component
+@RequiredArgsConstructor
 public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
     private static final String WWW_AUTHENTICATE_HEADER = "WWW-Authenticate";
     private static final String BEARER_CHALLENGE = "Bearer";
+
+    private final JsonErrorWriter jsonErrorWriter;
 
     @Override
     public void commence(
@@ -27,7 +31,7 @@ public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
             @NonNull AuthenticationException authException
     ) throws IOException {
         response.setHeader(WWW_AUTHENTICATE_HEADER, BEARER_CHALLENGE);
-        JsonErrorWriter.write(
+        jsonErrorWriter.write(
                 response,
                 HttpStatus.UNAUTHORIZED,
                 "Full authentication is required to access this resource."

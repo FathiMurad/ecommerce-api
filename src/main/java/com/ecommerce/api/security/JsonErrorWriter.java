@@ -1,38 +1,38 @@
 package com.ecommerce.api.security;
 
+import com.ecommerce.api.dto.response.ErrorResponse;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 
 /**
  * Writes uniform JSON error responses directly to {@link HttpServletResponse} within servlet filters and security handlers.
  */
-public final class JsonErrorWriter {
+@Component
+@RequiredArgsConstructor
+public class JsonErrorWriter {
 
-    private JsonErrorWriter() {
-    }
+    private final ObjectMapper objectMapper;
 
-    public static void write(HttpServletResponse response, HttpStatus status, String message) throws IOException {
+    public void write(HttpServletResponse response, HttpStatus status, String message) throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 
-        String safeMessage = message == null ? "" : message.replace("\\", "\\\\").replace("\"", "\\\"");
-        String timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+        ErrorResponse payload = ErrorResponse.builder()
+                .status(status.value())
+                .error(status.getReasonPhrase())
+                .message(message)
+                .timestamp(LocalDateTime.now())
+                .build();
 
-        String json = String.format(
-                "{\"status\":%d,\"error\":\"%s\",\"message\":\"%s\",\"timestamp\":\"%s\"}",
-                status.value(),
-                status.getReasonPhrase(),
-                safeMessage,
-                timestamp
-        );
-
-        response.getWriter().write(json);
+        objectMapper.writeValue(response.getWriter(), payload);
     }
 }

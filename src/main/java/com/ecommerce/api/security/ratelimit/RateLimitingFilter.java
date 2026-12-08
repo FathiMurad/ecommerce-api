@@ -24,6 +24,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
     private static final String HEADER_RETRY_AFTER = "Retry-After";
 
     private final RateLimiterService rateLimiterService;
+    private final JsonErrorWriter jsonErrorWriter;
 
     @Override
     protected void doFilterInternal(
@@ -47,7 +48,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         }
 
         response.setHeader(HEADER_RETRY_AFTER, String.valueOf(result.retryAfterSeconds()));
-        JsonErrorWriter.write(
+        jsonErrorWriter.write(
                 response,
                 HttpStatus.TOO_MANY_REQUESTS,
                 "Rate limit exceeded. Please retry after " + result.retryAfterSeconds() + " seconds."

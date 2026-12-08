@@ -2,6 +2,7 @@ package com.ecommerce.api.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -15,7 +16,10 @@ import java.io.IOException;
  * lacks permission to access a restricted endpoint.
  */
 @Component
+@RequiredArgsConstructor
 public class RestAccessDeniedHandler implements AccessDeniedHandler {
+
+    private final JsonErrorWriter jsonErrorWriter;
 
     @Override
     public void handle(
@@ -23,7 +27,7 @@ public class RestAccessDeniedHandler implements AccessDeniedHandler {
             @NonNull HttpServletResponse response,
             @NonNull AccessDeniedException accessDeniedException
     ) throws IOException {
-        JsonErrorWriter.write(
+        jsonErrorWriter.write(
                 response,
                 HttpStatus.FORBIDDEN,
                 "Access denied: You do not possess the required permissions."
