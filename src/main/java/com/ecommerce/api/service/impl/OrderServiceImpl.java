@@ -15,7 +15,6 @@ import com.ecommerce.api.entity.enums.OrderStatus;
 import com.ecommerce.api.entity.enums.PaymentStatus;
 import com.ecommerce.api.entity.enums.Role;
 import com.ecommerce.api.event.OrderPlacedEvent;
-import com.ecommerce.api.exception.BadRequestException;
 import com.ecommerce.api.exception.BusinessRuleViolationException;
 import com.ecommerce.api.exception.ConflictException;
 import com.ecommerce.api.exception.EmptyCartException;
@@ -232,43 +231,26 @@ class OrderServiceImpl implements OrderService {
     }
 
     private CustomerDetails resolveCustomerDetails(User user, CheckoutRequest request) {
-        String email = firstNonBlank(user != null ? user.getEmail() : null, request.customerEmail());
-        String name = firstNonBlank(fullName(user), request.customerName());
-        String address = firstNonBlank(request.shippingAddress());
+        String address = request.shippingAddress().trim();
 
-        if (!StringUtils.hasText(email)) {
-            throw new BadRequestException("Customer email is required for checkout.");
-        }
-        if (!StringUtils.hasText(name)) {
-            throw new BadRequestException("Customer name is required for checkout.");
-        }
-        if (!StringUtils.hasText(address)) {
-            throw new BadRequestException("Shipping address is required for checkout.");
+        if (user != null) {
+            String resolvedName = StringUtils.hasText(fullName(user))
+                    ? fullName(user)
+                    : request.customerName().trim();
+            return new CustomerDetails(resolvedName, Emails.normalize(user.getEmail()), address);
         }
 
-        return new CustomerDetails(name, Emails.normalize(email), address);
+        return new CustomerDetails(
+                request.customerName().trim(),
+                Emails.normalize(request.customerEmail()),
+                address
+        );
     }
 
     private String fullName(User user) {
-        if (user == null) {
-            return null;
-        }
-
         String first = user.getFirstName() != null ? user.getFirstName().trim() : "";
         String last = user.getLastName() != null ? user.getLastName().trim() : "";
-        String full = (first + " " + last).trim();
-
-        return full.isEmpty() ? null : full;
-    }
-
-    private String firstNonBlank(String... values) {
-        for (String value : values) {
-            if (StringUtils.hasText(value)) {
-                return value.trim();
-            }
-        }
-
-        return null;
+        return (first + " " + last).trim();
     }
 
     private Order buildInitialOrder(User user, CustomerDetails details) {

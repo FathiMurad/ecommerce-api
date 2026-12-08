@@ -7,6 +7,9 @@ import jakarta.validation.constraints.Size;
 
 /**
  * Request payload for converting an active shopping cart into a new order.
+ * <p>
+ * Note: {@code customerName} and {@code customerEmail} are required by the contract for guest checkouts;
+ * for authenticated users, these values are taken directly from the authenticated account profile.
  */
 public record CheckoutRequest(
         @NotBlank(message = "Customer name is mandatory")

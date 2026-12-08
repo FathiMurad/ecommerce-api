@@ -49,7 +49,8 @@ class OrderController {
 
     @Operation(
             summary = "Execute order checkout",
-            description = "Converts items in the active cart into a PENDING order awaiting payment, decrements stock atomically, and clears the cart."
+            description = "Converts items in the active cart into a PENDING order awaiting payment, decrements stock atomically, and clears the cart. "
+                    + "For authenticated users, customer name and email are resolved from the user account rather than the request body."
     )
     @ApiResponses(value = {
             @ApiResponse(
