@@ -1,6 +1,7 @@
 package com.ecommerce.api.service.impl;
 
 import com.ecommerce.api.constant.MoneyConstants;
+import com.ecommerce.api.constant.PaymentConstants;
 import com.ecommerce.api.dto.request.PaymentRequest;
 import com.ecommerce.api.dto.response.PaymentResponse;
 import com.ecommerce.api.entity.Order;
@@ -97,7 +98,7 @@ class PaymentServiceImpl implements PaymentService {
                 || request.paymentMethod() == PaymentMethod.DEBIT_CARD;
         boolean isDeclined = isCardPayment
                 && request.cardNumber() != null
-                && request.cardNumber().endsWith("0000");
+                && request.cardNumber().endsWith(PaymentConstants.TEST_DECLINE_CARD_SUFFIX);
 
         if (isDeclined) {
             return new Outcome(

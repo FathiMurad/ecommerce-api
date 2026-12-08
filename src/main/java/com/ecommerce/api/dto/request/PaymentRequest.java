@@ -1,6 +1,7 @@
 package com.ecommerce.api.dto.request;
 
 import com.ecommerce.api.constant.MoneyConstants;
+import com.ecommerce.api.constant.PaymentConstants;
 import com.ecommerce.api.entity.Order;
 import com.ecommerce.api.entity.enums.PaymentMethod;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -34,18 +35,20 @@ public record PaymentRequest(
         )
         BigDecimal amount,
 
-        @Pattern(regexp = "^[0-9]{16}$", message = "Card number must be exactly 16 digits")
+        @Pattern(regexp = CARD_NUMBER_REGEX, message = "Card number must be exactly 16 digits")
         String cardNumber,
 
         @Size(max = Order.CUSTOMER_NAME_MAX_LENGTH, message = "Card holder name must not exceed {max} characters")
         String cardHolderName,
 
-        @Pattern(regexp = "^(0[1-9]|1[0-2])/[0-9]{2}$", message = "Expiry format must be MM/YY")
+        @Pattern(regexp = EXPIRY_REGEX, message = "Expiry format must be MM/YY")
         String expiryDate,
 
         @Pattern(regexp = "^[0-9]{3,4}$", message = "CVV must be 3 or 4 digits")
         String cvv
 ) {
+    private static final String CARD_NUMBER_REGEX = "^[0-9]{16}$";
+    private static final String EXPIRY_REGEX = "^(0[1-9]|1[0-2])/[0-9]{2}$";
     private static final DateTimeFormatter EXPIRY_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
 
     @JsonIgnore
@@ -63,17 +66,16 @@ public record PaymentRequest(
     @JsonIgnore
     @AssertTrue(message = "Card number failed Luhn checksum validation")
     public boolean isCardNumberValid() {
-        if (cardNumber == null || !cardNumber.matches("^[0-9]{16}$")) {
+        if (cardNumber == null || !cardNumber.matches(CARD_NUMBER_REGEX)) {
             return true;
         }
-        // Allow test card suffixes ending in 0000 alongside standard Luhn-valid numbers
-        return cardNumber.endsWith("0000") || passesLuhn(cardNumber);
+        return cardNumber.endsWith(PaymentConstants.TEST_DECLINE_CARD_SUFFIX) || passesLuhn(cardNumber);
     }
 
     @JsonIgnore
     @AssertTrue(message = "Card has expired")
     public boolean isExpiryDateNotExpired() {
-        if (expiryDate == null || !expiryDate.matches("^(0[1-9]|1[0-2])/[0-9]{2}$")) {
+        if (expiryDate == null || !expiryDate.matches(EXPIRY_REGEX)) {
             return true;
         }
         YearMonth expiry = YearMonth.parse(expiryDate, EXPIRY_FORMATTER);
