@@ -60,7 +60,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
                 .email(normalizedEmail)
                 .password(passwordEncoder.encode(request.password()))
                 .role(Role.ROLE_CUSTOMER)
-                .isActive(true)
+                .active(true)
                 .build();
 
         try {

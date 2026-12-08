@@ -15,7 +15,7 @@ public record PagedResponse<T>(
         int pageSize,
         long totalElements,
         int totalPages,
-        boolean isLast
+        boolean last
 ) {
 
     public static <E, R> PagedResponse<R> from(Page<E> page, Function<? super E, ? extends R> mapper) {

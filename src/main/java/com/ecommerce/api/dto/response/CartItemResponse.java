@@ -41,7 +41,7 @@ public record CartItemResponse(
         }
 
         for (ProductImage image : images) {
-            if (image != null && image.getIsPrimary()) {
+            if (image != null && image.isPrimary()) {
                 return image.getImageUrl();
             }
         }

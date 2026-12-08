@@ -147,7 +147,7 @@ class ProductServiceImpl implements ProductService {
             boolean isPrimary = (i == PRIMARY_IMAGE_INDEX);
             images.add(ProductImage.builder()
                     .imageUrl(cleanUrls.get(i))
-                    .isPrimary(isPrimary)
+                    .primary(isPrimary)
                     .displayOrder(i)
                     .build());
         }

@@ -140,7 +140,7 @@ public class DataSeeder implements CommandLineRunner {
                 .email(email)
                 .password(passwordEncoder.encode(rawPassword))
                 .role(role)
-                .isActive(true)
+                .active(true)
                 .build();
         return userRepository.save(user);
     }
@@ -281,7 +281,7 @@ public class DataSeeder implements CommandLineRunner {
 
         ProductImage image = ProductImage.builder()
                 .imageUrl(IMAGE_BASE_PATH + imgFileName)
-                .isPrimary(true)
+                .primary(true)
                 .displayOrder(0)
                 .build();
 

@@ -10,7 +10,7 @@ import java.util.Objects;
 public record ProductImageResponse(
         Long id,
         String imageUrl,
-        Boolean isPrimary,
+        boolean primary,
         Integer displayOrder
 ) {
     public static ProductImageResponse fromEntity(ProductImage image) {
@@ -18,7 +18,7 @@ public record ProductImageResponse(
         return new ProductImageResponse(
                 image.getId(),
                 image.getImageUrl(),
-                image.getIsPrimary(),
+                image.isPrimary(),
                 image.getDisplayOrder()
         );
     }

@@ -46,8 +46,8 @@ public class ProductImage {
     private String imageUrl;
 
     @Builder.Default
-    @Column(nullable = false)
-    private boolean isPrimary = false;
+    @Column(name = "is_primary", nullable = false)
+    private boolean primary = false;
 
     @Builder.Default
     @Column(nullable = false)
@@ -56,12 +56,4 @@ public class ProductImage {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
-
-    /**
-     * Required for Jackson and reflection mappers.
-     * Lombok generates 'isPrimary()', which breaks frameworks expecting JavaBean 'getIsPrimary()'.
-     */
-    public boolean getIsPrimary() {
-        return this.isPrimary;
-    }
 }
