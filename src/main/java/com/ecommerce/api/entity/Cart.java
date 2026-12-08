@@ -38,7 +38,7 @@ import java.util.UUID;
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@AllArgsConstructor
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder
 public class Cart {
 
@@ -46,6 +46,7 @@ public class Cart {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Setter(AccessLevel.NONE)
     private Long id;
 
     @Column(name = "cart_token", nullable = false, unique = true, length = CART_TOKEN_MAX_LENGTH)
@@ -63,14 +64,17 @@ public class Cart {
     private List<CartItem> items = new ArrayList<>();
 
     @Version
+    @Setter(AccessLevel.NONE)
     private Integer version;
 
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
+    @Setter(AccessLevel.NONE)
     private LocalDateTime createdAt;
 
     @UpdateTimestamp
     @Column(nullable = false)
+    @Setter(AccessLevel.NONE)
     private LocalDateTime updatedAt;
 
     @PrePersist

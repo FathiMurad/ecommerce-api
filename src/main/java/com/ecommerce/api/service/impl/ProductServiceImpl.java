@@ -75,7 +75,7 @@ class ProductServiceImpl implements ProductService {
         Category category = categoryRepository.getOrThrow(request.categoryId());
         Product product = Product.builder().build();
         applyRequest(product, request, category);
-        attachProductImages(product, request.imageUrls());
+        product.replaceImages(buildProductImages(request.imageUrls()));
 
         Product savedProduct = productRepository.save(product);
         log.info("Created product id={} with name='{}'", savedProduct.getId(), savedProduct.getName());
@@ -96,8 +96,7 @@ class ProductServiceImpl implements ProductService {
         applyRequest(product, request, category);
 
         if (request.imageUrls() != null) {
-            product.getImages().clear();
-            attachProductImages(product, request.imageUrls());
+            product.replaceImages(buildProductImages(request.imageUrls()));
         }
 
         log.info("Updated product id={} with name='{}'", product.getId(), product.getName());
@@ -131,9 +130,9 @@ class ProductServiceImpl implements ProductService {
         product.setCategory(category);
     }
 
-    private void attachProductImages(Product product, List<String> imageUrls) {
+    private List<ProductImage> buildProductImages(List<String> imageUrls) {
         if (imageUrls == null || imageUrls.isEmpty()) {
-            return;
+            return List.of();
         }
 
         List<String> cleanUrls = new ArrayList<>();
@@ -143,14 +142,15 @@ class ProductServiceImpl implements ProductService {
             }
         }
 
+        List<ProductImage> images = new ArrayList<>(cleanUrls.size());
         for (int i = 0; i < cleanUrls.size(); i++) {
             boolean isPrimary = (i == PRIMARY_IMAGE_INDEX);
-            ProductImage image = ProductImage.builder()
+            images.add(ProductImage.builder()
                     .imageUrl(cleanUrls.get(i))
                     .isPrimary(isPrimary)
                     .displayOrder(i)
-                    .build();
-            product.addImage(image);
+                    .build());
         }
+        return images;
     }
 }

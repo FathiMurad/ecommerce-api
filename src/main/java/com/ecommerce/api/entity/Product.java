@@ -39,7 +39,7 @@ import java.util.List;
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@AllArgsConstructor
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder
 public class Product {
 
@@ -57,6 +57,7 @@ public class Product {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Setter(AccessLevel.NONE)
     private Long id;
 
     @Column(nullable = false, length = NAME_MAX_LENGTH)
@@ -72,6 +73,7 @@ public class Product {
     private Integer stockQuantity;
 
     @Version
+    @Setter(AccessLevel.NONE)
     private Integer version;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -90,5 +92,18 @@ public class Product {
 
         this.images.add(image);
         image.setProduct(this);
+    }
+
+    public void replaceImages(List<ProductImage> newImages) {
+        for (ProductImage existing : this.images) {
+            if (existing != null) {
+                existing.setProduct(null);
+            }
+        }
+        this.images.clear();
+
+        if (newImages != null) {
+            newImages.forEach(this::addImage);
+        }
     }
 }

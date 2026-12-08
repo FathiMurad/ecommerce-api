@@ -47,7 +47,7 @@ import java.util.List;
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@AllArgsConstructor
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder
 public class Order {
 
@@ -67,6 +67,7 @@ public class Order {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Setter(AccessLevel.NONE)
     private Long id;
 
     @Column(name = "tracking_number", nullable = false, unique = true, length = TRACKING_NUMBER_MAX_LENGTH)
@@ -101,14 +102,17 @@ public class Order {
     private List<OrderItem> items = new ArrayList<>();
 
     @Version
+    @Setter(AccessLevel.NONE)
     private Integer version;
 
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
+    @Setter(AccessLevel.NONE)
     private LocalDateTime createdAt;
 
     @UpdateTimestamp
     @Column(nullable = false)
+    @Setter(AccessLevel.NONE)
     private LocalDateTime updatedAt;
 
     public void addItem(OrderItem item) {
