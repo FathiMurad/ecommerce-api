@@ -1,5 +1,6 @@
 package com.ecommerce.api.dto.request;
 
+import com.ecommerce.api.constant.SecurityConstants;
 import com.ecommerce.api.entity.User;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -18,11 +19,9 @@ public record LoginRequest(
         String email,
 
         @NotBlank(message = "Password is required")
-        @Size(max = LoginRequest.PASSWORD_MAX_LENGTH, message = "Password must not exceed {max} characters")
+        @Size(max = SecurityConstants.PASSWORD_MAX_LENGTH, message = "Password must not exceed {max} characters")
         String password
 ) {
-    public static final int PASSWORD_MAX_LENGTH = 100;
-
     @Override
     public @NonNull String toString() {
         return "LoginRequest[email=" + email + ", password=***]";

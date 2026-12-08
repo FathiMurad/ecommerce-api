@@ -1,5 +1,6 @@
 package com.ecommerce.api.dto.request;
 
+import com.ecommerce.api.constant.SecurityConstants;
 import com.ecommerce.api.entity.User;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -28,15 +29,12 @@ public record RegisterRequest(
         @NotBlank(message = "Password is required")
         @Size(
                 min = RegisterRequest.RAW_PASSWORD_MIN_LENGTH,
-                max = RegisterRequest.RAW_PASSWORD_MAX_LENGTH,
+                max = SecurityConstants.PASSWORD_MAX_LENGTH,
                 message = "Password must be between {min} and {max} characters"
         )
         String password
 ) {
     public static final int RAW_PASSWORD_MIN_LENGTH = 8;
-
-    // Capped at 72 characters to align with BCrypt's 72-byte input limit and prevent truncation or hashing DoS
-    public static final int RAW_PASSWORD_MAX_LENGTH = 72;
 
     @Override
     public @NonNull String toString() {
