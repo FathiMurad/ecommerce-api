@@ -1,5 +1,6 @@
 package com.ecommerce.api.bootstrap;
 
+import com.ecommerce.api.dto.request.RegisterRequest;
 import com.ecommerce.api.entity.Cart;
 import com.ecommerce.api.entity.Category;
 import com.ecommerce.api.entity.Product;
@@ -36,6 +37,7 @@ import java.util.UUID;
 public class DataSeeder implements CommandLineRunner {
 
     private static final String IMAGE_BASE_PATH = "/images/products/";
+    private static final String PLACEHOLDER_VALUE = "CHANGE_ME";
 
     private final UserRepository userRepository;
     private final CategoryRepository categoryRepository;
@@ -102,6 +104,17 @@ public class DataSeeder implements CommandLineRunner {
     ) {
         if (!StringUtils.hasText(rawEmail) || !StringUtils.hasText(rawPassword)) {
             log.warn("{} bootstrap skipped: {} not configured.", role.name(), envHint);
+            return;
+        }
+
+        if (PLACEHOLDER_VALUE.equalsIgnoreCase(rawEmail.trim()) || !rawEmail.contains("@")) {
+            log.warn("{} bootstrap skipped: invalid or placeholder email configured.", role.name());
+            return;
+        }
+
+        if (rawPassword.length() < RegisterRequest.RAW_PASSWORD_MIN_LENGTH
+                || PLACEHOLDER_VALUE.equalsIgnoreCase(rawPassword.trim())) {
+            log.warn("{} bootstrap skipped: weak or placeholder password configured.", role.name());
             return;
         }
 
