@@ -44,11 +44,12 @@ public record PaymentRequest(
         @Pattern(regexp = EXPIRY_REGEX, message = "Expiry format must be MM/YY")
         String expiryDate,
 
-        @Pattern(regexp = "^[0-9]{3,4}$", message = "CVV must be 3 or 4 digits")
+        @Pattern(regexp = CVV_REGEX, message = "CVV must be 3 or 4 digits")
         String cvv
 ) {
     private static final String CARD_NUMBER_REGEX = "^[0-9]{16}$";
     private static final String EXPIRY_REGEX = "^(0[1-9]|1[0-2])/[0-9]{2}$";
+    private static final String CVV_REGEX = "^[0-9]{3,4}$";
     private static final DateTimeFormatter EXPIRY_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
 
     @JsonIgnore
