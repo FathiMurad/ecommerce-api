@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -65,8 +66,11 @@ class AuthController {
             @ApiResponse(responseCode = "429", description = "Too many authentication requests - rate limit exceeded", content = @Content)
     })
     @PostMapping("/login")
-    public ResponseEntity<AuthenticationResponse> authenticate(@Valid @RequestBody LoginRequest request) {
-        AuthenticationResponse response = authenticationService.authenticate(request);
+    public ResponseEntity<AuthenticationResponse> authenticate(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        AuthenticationResponse response = authenticationService.authenticate(request, httpRequest.getRemoteAddr());
         return ResponseEntity.ok(response);
     }
 }

@@ -12,7 +12,6 @@ import com.ecommerce.api.security.SecurityUser;
 import com.ecommerce.api.security.ratelimit.RateLimiterService;
 import com.ecommerce.api.service.AuthenticationService;
 import com.ecommerce.api.util.Emails;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -42,7 +41,6 @@ class AuthenticationServiceImpl implements AuthenticationService {
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
     private final RateLimiterService rateLimiterService;
-    private final HttpServletRequest httpServletRequest;
 
     @Override
     @Transactional
@@ -76,11 +74,10 @@ class AuthenticationServiceImpl implements AuthenticationService {
     }
 
     @Override
-    public AuthenticationResponse authenticate(LoginRequest request) {
+    public AuthenticationResponse authenticate(LoginRequest request, String clientIp) {
         Objects.requireNonNull(request, "Login request cannot be null.");
 
         String normalizedEmail = Emails.normalize(request.email());
-        String clientIp = httpServletRequest.getRemoteAddr();
 
         rateLimiterService.checkEmailLoginAllowed(normalizedEmail, clientIp);
 

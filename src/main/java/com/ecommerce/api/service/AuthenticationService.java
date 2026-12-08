@@ -11,5 +11,5 @@ public interface AuthenticationService {
 
     AuthenticationResponse register(RegisterRequest request);
 
-    AuthenticationResponse authenticate(LoginRequest request);
+    AuthenticationResponse authenticate(LoginRequest request, String clientIp);
 }
