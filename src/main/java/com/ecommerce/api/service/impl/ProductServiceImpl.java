@@ -135,19 +135,11 @@ class ProductServiceImpl implements ProductService {
             return List.of();
         }
 
-        List<String> cleanUrls = new ArrayList<>();
-        for (String url : imageUrls) {
-            if (url != null && !url.trim().isEmpty()) {
-                cleanUrls.add(url.trim());
-            }
-        }
-
-        List<ProductImage> images = new ArrayList<>(cleanUrls.size());
-        for (int i = 0; i < cleanUrls.size(); i++) {
-            boolean isPrimary = (i == PRIMARY_IMAGE_INDEX);
+        List<ProductImage> images = new ArrayList<>(imageUrls.size());
+        for (int i = 0; i < imageUrls.size(); i++) {
             images.add(ProductImage.builder()
-                    .imageUrl(cleanUrls.get(i))
-                    .primary(isPrimary)
+                    .imageUrl(imageUrls.get(i).trim())
+                    .primary(i == PRIMARY_IMAGE_INDEX)
                     .displayOrder(i)
                     .build());
         }
