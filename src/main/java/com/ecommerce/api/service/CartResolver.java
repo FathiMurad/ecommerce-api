@@ -12,7 +12,6 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Shared component responsible for resolving, claiming, and merging user and guest shopping carts.
@@ -62,7 +61,6 @@ public class CartResolver {
 
     public Cart createCart(User ownerOrNull) {
         Cart newCart = Cart.builder()
-                .cartToken(UUID.randomUUID().toString())
                 .user(ownerOrNull)
                 .items(new ArrayList<>())
                 .build();

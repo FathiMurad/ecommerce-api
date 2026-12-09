@@ -25,7 +25,6 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Idempotently seeds initial admin/customer accounts and the sample product catalog on application startup.
@@ -148,7 +147,6 @@ public class DataSeeder implements CommandLineRunner {
     private void createInitialCartForUser(User user) {
         Cart cart = Cart.builder()
                 .user(user)
-                .cartToken(UUID.randomUUID().toString())
                 .build();
         cartRepository.save(cart);
     }
