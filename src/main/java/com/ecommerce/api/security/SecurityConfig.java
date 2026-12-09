@@ -146,7 +146,7 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Cart-Token"));
-        configuration.setExposedHeaders(List.of("X-Cart-Token", "Retry-After", "X-RateLimit-Remaining"));
+        configuration.setExposedHeaders(List.of("Retry-After", "X-RateLimit-Remaining"));
         configuration.setAllowCredentials(false);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

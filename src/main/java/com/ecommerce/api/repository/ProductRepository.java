@@ -12,7 +12,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
-import java.util.List;
 
 /**
  * Spring Data JPA repository for managing {@link Product} entities, catalog queries, and atomic stock updates.
@@ -57,6 +56,4 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     default Product getWithImagesOrThrow(Long id) {
         return findByIdWithImages(id).orElseThrow(() -> ResourceNotFoundException.of("Product", id));
     }
-
-    List<Product> findByStockQuantityGreaterThan(int minStock, Pageable pageable);
 }

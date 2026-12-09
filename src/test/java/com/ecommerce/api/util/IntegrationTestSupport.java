@@ -9,7 +9,6 @@ import com.ecommerce.api.repository.ProductRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.test.web.servlet.MockMvc;
@@ -53,15 +52,17 @@ public class IntegrationTestSupport {
     }
 
     public Long resolveProductWithMinimumStock(int minStock) {
-        return productRepository.findByStockQuantityGreaterThan(minStock - 1, PageRequest.of(0, 1))
-                .stream()
+        return productRepository.findAll().stream()
+                .filter(product -> product.getStockQuantity() >= minStock)
                 .findFirst()
                 .map(Product::getId)
                 .orElseThrow(() -> new IllegalStateException("No product found with stock >= " + minStock));
     }
 
     public List<Long> resolveAvailableProductIds(int count) {
-        List<Long> ids = productRepository.findByStockQuantityGreaterThan(0, PageRequest.of(0, count)).stream()
+        List<Long> ids = productRepository.findAll().stream()
+                .filter(product -> product.getStockQuantity() > 0)
+                .limit(count)
                 .map(Product::getId)
                 .toList();
         assertThat(ids)
