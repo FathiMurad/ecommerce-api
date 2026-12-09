@@ -176,7 +176,7 @@ public class GlobalExceptionHandler {
         }
 
         Object userIdentifier = (auth.getPrincipal() instanceof SecurityUser securityUser)
-                ? securityUser.getUser().getId()
+                ? securityUser.user().getId()
                 : "unknown";
         log.warn("Access denied for user id={}: {}", userIdentifier, ex.getMessage());
         return buildResponse(HttpStatus.FORBIDDEN, "Access denied: You do not possess the required permissions.");

@@ -1,13 +1,10 @@
 package com.ecommerce.api.dto.response;
 
 import com.ecommerce.api.entity.Order;
-import com.ecommerce.api.entity.OrderItem;
 import com.ecommerce.api.entity.enums.OrderStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,12 +29,11 @@ public record OrderResponse(
     public static OrderResponse fromEntity(Order order, boolean includeCustomerDetails) {
         Objects.requireNonNull(order, "Order entity cannot be null");
 
-        List<OrderItemResponse> itemResponses = new ArrayList<>();
-        if (order.getItems() != null) {
-            for (OrderItem item : order.getItems()) {
-                itemResponses.add(OrderItemResponse.fromEntity(item));
-            }
-        }
+        List<OrderItemResponse> itemResponses = order.getItems() == null
+                ? List.of()
+                : order.getItems().stream()
+                .map(OrderItemResponse::fromEntity)
+                .toList();
 
         return new OrderResponse(
                 order.getId(),
@@ -47,7 +43,7 @@ public record OrderResponse(
                 includeCustomerDetails ? order.getShippingAddress() : null,
                 order.getStatus(),
                 order.getTotalAmount(),
-                Collections.unmodifiableList(itemResponses),
+                itemResponses,
                 order.getCreatedAt()
         );
     }

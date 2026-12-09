@@ -92,7 +92,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
                 throw new IllegalStateException("Unexpected authentication principal.");
             }
 
-            User authenticatedUser = securityUser.getUser();
+            User authenticatedUser = securityUser.user();
             log.info("User authenticated successfully for user id={}", authenticatedUser.getId());
 
             return issueToken(authenticatedUser);

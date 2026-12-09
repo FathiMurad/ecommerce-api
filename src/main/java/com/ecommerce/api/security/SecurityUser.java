@@ -18,10 +18,6 @@ public record SecurityUser(User user) implements UserDetails {
 
     private static final String ROLE_PREFIX = "ROLE_";
 
-    public User getUser() {
-        return user;
-    }
-
     @Override
     public @NonNull Collection<? extends GrantedAuthority> getAuthorities() {
         if (user.getRole() == null) {

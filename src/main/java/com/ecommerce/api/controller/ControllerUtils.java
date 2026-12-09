@@ -12,6 +12,6 @@ final class ControllerUtils {
     }
 
     static User extractUser(SecurityUser securityUser) {
-        return securityUser != null ? securityUser.getUser() : null;
+        return securityUser != null ? securityUser.user() : null;
     }
 }
