@@ -1,5 +1,6 @@
 package com.ecommerce.api.service.impl;
 
+import com.ecommerce.api.constant.MetricNames;
 import com.ecommerce.api.constant.MoneyConstants;
 import com.ecommerce.api.constant.PaymentConstants;
 import com.ecommerce.api.dto.request.PaymentRequest;
@@ -88,8 +89,8 @@ class PaymentServiceImpl implements PaymentService {
             outcomeLabel = outcome.metricLabel();
             return response;
         } finally {
-            sample.stop(meterRegistry.timer("ecommerce.payment.processing.time", "outcome", outcomeLabel));
-            meterRegistry.counter("ecommerce.payments.processed", "outcome", outcomeLabel).increment();
+            sample.stop(meterRegistry.timer(MetricNames.PAYMENT_PROCESSING_TIME, "outcome", outcomeLabel));
+            meterRegistry.counter(MetricNames.PAYMENTS_PROCESSED, "outcome", outcomeLabel).increment();
         }
     }
 

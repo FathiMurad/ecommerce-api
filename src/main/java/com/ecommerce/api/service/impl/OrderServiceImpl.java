@@ -1,6 +1,7 @@
 package com.ecommerce.api.service.impl;
 
 import com.ecommerce.api.constant.CacheNames;
+import com.ecommerce.api.constant.MetricNames;
 import com.ecommerce.api.constant.MoneyConstants;
 import com.ecommerce.api.dto.request.CheckoutRequest;
 import com.ecommerce.api.dto.response.OrderResponse;
@@ -192,9 +193,9 @@ class OrderServiceImpl implements OrderService {
         Order updatedOrder = orderRepository.save(order);
 
         if (newStatus == OrderStatus.CONFIRMED) {
-            afterCommit(() -> meterRegistry.counter("ecommerce.orders.confirmed").increment());
+            afterCommit(() -> meterRegistry.counter(MetricNames.ORDERS_CONFIRMED).increment());
         } else if (newStatus == OrderStatus.CANCELLED) {
-            afterCommit(() -> meterRegistry.counter("ecommerce.orders.cancelled").increment());
+            afterCommit(() -> meterRegistry.counter(MetricNames.ORDERS_CANCELLED).increment());
         }
 
         log.info("Order status updated for orderId={}: {} -> {}", order.getId(), currentStatus, newStatus);
@@ -293,7 +294,7 @@ class OrderServiceImpl implements OrderService {
                 order.getTotalAmount(),
                 order.getStatus()
         );
-        afterCommit(() -> meterRegistry.counter("ecommerce.orders.created", "status", "pending").increment());
+        afterCommit(() -> meterRegistry.counter(MetricNames.ORDERS_CREATED, "status", "pending").increment());
         eventPublisher.publishEvent(new OrderPlacedEvent(
                 order.getId(),
                 order.getTrackingNumber(),
