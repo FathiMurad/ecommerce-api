@@ -12,7 +12,7 @@ import com.ecommerce.api.repository.CategoryRepository;
 import com.ecommerce.api.repository.OrderItemRepository;
 import com.ecommerce.api.repository.ProductRepository;
 import com.ecommerce.api.service.ProductService;
-import com.ecommerce.api.util.PageRequests;
+import com.ecommerce.api.util.PageRequestUtils;
 import com.ecommerce.api.util.SortFields;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +37,7 @@ import java.util.Objects;
 class ProductServiceImpl implements ProductService {
 
     private static final int PRIMARY_IMAGE_INDEX = 0;
+    private static final String DEFAULT_SORT_FIELD = "id";
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
@@ -44,7 +45,7 @@ class ProductServiceImpl implements ProductService {
 
     @Override
     public PagedResponse<ProductResponse> getAllProducts(Pageable pageable) {
-        Pageable safePageable = PageRequests.safe(pageable, SortFields.PRODUCT_SORT_FIELDS, "id");
+        Pageable safePageable = PageRequestUtils.safe(pageable, SortFields.PRODUCT_SORT_FIELDS, DEFAULT_SORT_FIELD);
         Page<Product> productPage = productRepository.findAll(safePageable);
         return PagedResponse.from(productPage, ProductResponse::fromEntity);
     }
@@ -62,7 +63,7 @@ class ProductServiceImpl implements ProductService {
         Objects.requireNonNull(categoryId, "Category ID cannot be null.");
         categoryRepository.getOrThrow(categoryId);
 
-        Pageable safePageable = PageRequests.safe(pageable, SortFields.PRODUCT_SORT_FIELDS, "id");
+        Pageable safePageable = PageRequestUtils.safe(pageable, SortFields.PRODUCT_SORT_FIELDS, DEFAULT_SORT_FIELD);
         Page<Product> productPage = productRepository.findByCategoryId(categoryId, safePageable);
         return PagedResponse.from(productPage, ProductResponse::fromEntity);
     }

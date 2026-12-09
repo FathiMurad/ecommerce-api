@@ -4,8 +4,7 @@ import com.ecommerce.api.dto.request.ProductRequest;
 import com.ecommerce.api.dto.response.PagedResponse;
 import com.ecommerce.api.dto.response.ProductResponse;
 import com.ecommerce.api.service.ProductService;
-import com.ecommerce.api.util.PageRequests;
-import com.ecommerce.api.util.SortFields;
+import com.ecommerce.api.util.PageRequestUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -38,8 +37,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 @Tag(name = "Products", description = "Endpoints for catalog product browsing, searching, and administrative management")
 class ProductController {
-
-    private static final String DEFAULT_SORT_FIELD = "id";
 
     private final ProductService productService;
 
@@ -191,6 +188,6 @@ class ProductController {
     }
 
     private Pageable toProductPageable(int page, int size, String sortBy, String sortDirection) {
-        return PageRequests.from(page, size, sortBy, sortDirection, SortFields.PRODUCT_SORT_FIELDS, DEFAULT_SORT_FIELD);
+        return PageRequestUtils.raw(page, size, sortBy, sortDirection);
     }
 }

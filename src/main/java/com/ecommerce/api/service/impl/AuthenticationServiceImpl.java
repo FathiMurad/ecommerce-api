@@ -11,7 +11,7 @@ import com.ecommerce.api.security.JwtService;
 import com.ecommerce.api.security.SecurityUser;
 import com.ecommerce.api.security.ratelimit.RateLimiterService;
 import com.ecommerce.api.service.AuthenticationService;
-import com.ecommerce.api.util.Emails;
+import com.ecommerce.api.util.EmailUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -47,7 +47,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
     public AuthenticationResponse register(RegisterRequest request) {
         Objects.requireNonNull(request, "Registration request cannot be null.");
 
-        String normalizedEmail = Emails.normalize(request.email());
+        String normalizedEmail = EmailUtils.normalize(request.email());
 
         if (userRepository.existsByEmail(normalizedEmail)) {
             log.warn("Registration rejected: Duplicate email conflict for requested account");
@@ -77,7 +77,7 @@ class AuthenticationServiceImpl implements AuthenticationService {
     public AuthenticationResponse authenticate(LoginRequest request, String clientIp) {
         Objects.requireNonNull(request, "Login request cannot be null.");
 
-        String normalizedEmail = Emails.normalize(request.email());
+        String normalizedEmail = EmailUtils.normalize(request.email());
 
         rateLimiterService.checkEmailLoginAllowed(normalizedEmail, clientIp);
 

@@ -11,7 +11,7 @@ import com.ecommerce.api.repository.CartRepository;
 import com.ecommerce.api.repository.CategoryRepository;
 import com.ecommerce.api.repository.ProductRepository;
 import com.ecommerce.api.repository.UserRepository;
-import com.ecommerce.api.util.Emails;
+import com.ecommerce.api.util.EmailUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
@@ -117,7 +117,7 @@ public class DataSeeder implements CommandLineRunner {
             return;
         }
 
-        String normalizedEmail = Emails.normalize(rawEmail);
+        String normalizedEmail = EmailUtils.normalize(rawEmail);
         if (userRepository.existsByEmail(normalizedEmail)) {
             log.info("{} user already exists. Preserving existing credentials without overwriting.", role.name());
             return;

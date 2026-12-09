@@ -5,9 +5,9 @@ import java.util.Locale;
 /**
  * Normalizes email addresses for consistent lookups and storage.
  */
-public final class Emails {
+public final class EmailUtils {
 
-    private Emails() {
+    private EmailUtils() {
     }
 
     public static String normalize(String email) {

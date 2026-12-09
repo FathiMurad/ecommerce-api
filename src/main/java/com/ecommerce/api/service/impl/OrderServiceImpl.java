@@ -27,8 +27,8 @@ import com.ecommerce.api.repository.ProductRepository;
 import com.ecommerce.api.security.OrderAccessPolicy;
 import com.ecommerce.api.service.CartResolver;
 import com.ecommerce.api.service.OrderService;
-import com.ecommerce.api.util.Emails;
-import com.ecommerce.api.util.PageRequests;
+import com.ecommerce.api.util.EmailUtils;
+import com.ecommerce.api.util.PageRequestUtils;
 import com.ecommerce.api.util.PublicIdGenerator;
 import com.ecommerce.api.util.SortFields;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -38,6 +38,7 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -59,6 +60,8 @@ import java.util.function.Function;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 class OrderServiceImpl implements OrderService {
+
+    private static final String DEFAULT_SORT_FIELD = "createdAt";
 
     private final OrderRepository orderRepository;
     private final CartResolver cartResolver;
@@ -113,8 +116,13 @@ class OrderServiceImpl implements OrderService {
     public PagedResponse<OrderResponse> getOrdersByCustomerEmail(String customerEmail, Pageable pageable) {
         Objects.requireNonNull(customerEmail, "Customer email cannot be null.");
 
-        String normalizedEmail = Emails.normalize(customerEmail);
-        Pageable safePageable = PageRequests.safe(pageable, SortFields.ORDER_SORT_FIELDS, "id");
+        String normalizedEmail = EmailUtils.normalize(customerEmail);
+        Pageable safePageable = PageRequestUtils.safe(
+                pageable,
+                SortFields.ORDER_SORT_FIELDS,
+                DEFAULT_SORT_FIELD,
+                Sort.Direction.DESC
+        );
         Page<Order> orderPage = orderRepository.findByCustomerEmailIgnoreCase(normalizedEmail, safePageable);
 
         return PagedResponse.from(orderPage, OrderResponse::fromEntity);
@@ -125,7 +133,12 @@ class OrderServiceImpl implements OrderService {
         Objects.requireNonNull(user, "User cannot be null when fetching order history.");
         Objects.requireNonNull(user.getId(), "User ID cannot be null when fetching order history.");
 
-        Pageable safePageable = PageRequests.safe(pageable, SortFields.ORDER_SORT_FIELDS, "id");
+        Pageable safePageable = PageRequestUtils.safe(
+                pageable,
+                SortFields.ORDER_SORT_FIELDS,
+                DEFAULT_SORT_FIELD,
+                Sort.Direction.DESC
+        );
         Page<Order> orderPage = orderRepository.findByUserId(user.getId(), safePageable);
 
         return PagedResponse.from(orderPage, OrderResponse::fromEntity);
@@ -238,12 +251,12 @@ class OrderServiceImpl implements OrderService {
             String resolvedName = StringUtils.hasText(fullName(user))
                     ? fullName(user)
                     : request.customerName().trim();
-            return new CustomerDetails(resolvedName, Emails.normalize(user.getEmail()), address);
+            return new CustomerDetails(resolvedName, EmailUtils.normalize(user.getEmail()), address);
         }
 
         return new CustomerDetails(
                 request.customerName().trim(),
-                Emails.normalize(request.customerEmail()),
+                EmailUtils.normalize(request.customerEmail()),
                 address
         );
     }

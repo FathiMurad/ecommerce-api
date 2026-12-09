@@ -4,7 +4,7 @@ import com.ecommerce.api.dto.request.CheckoutRequest;
 import com.ecommerce.api.dto.request.ProductRequest;
 import com.ecommerce.api.dto.request.RegisterRequest;
 import com.ecommerce.api.util.IntegrationTestSupport;
-import com.ecommerce.api.util.PageRequests;
+import com.ecommerce.api.util.PageRequestUtils;
 import com.ecommerce.api.util.SortFields;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -171,7 +171,7 @@ class ValidationIntegrationTest {
     @DisplayName("Order sort whitelist allows createdAt sorting")
     void shouldAllowCreatedAtInOrderSortWhitelist() {
         Pageable requested = PageRequest.of(0, 10, Sort.by(Sort.Direction.DESC, "createdAt"));
-        Pageable safe = PageRequests.safe(requested, SortFields.ORDER_SORT_FIELDS, "id");
+        Pageable safe = PageRequestUtils.safe(requested, SortFields.ORDER_SORT_FIELDS, "id");
         assertThat(safe.getSort().getOrderFor("createdAt")).isNotNull();
     }
 }

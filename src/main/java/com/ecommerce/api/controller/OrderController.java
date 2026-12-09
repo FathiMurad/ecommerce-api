@@ -7,8 +7,7 @@ import com.ecommerce.api.dto.response.PagedResponse;
 import com.ecommerce.api.entity.User;
 import com.ecommerce.api.security.SecurityUser;
 import com.ecommerce.api.service.OrderService;
-import com.ecommerce.api.util.PageRequests;
-import com.ecommerce.api.util.SortFields;
+import com.ecommerce.api.util.PageRequestUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -42,8 +41,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 @Tag(name = "Orders", description = "Endpoints for order placement, tracking, lifecycle transitions, and order history")
 class OrderController {
-
-    private static final String DEFAULT_SORT_FIELD = "createdAt";
 
     private final OrderService orderService;
 
@@ -191,6 +188,6 @@ class OrderController {
     }
 
     private Pageable toOrderPageable(int page, int size, String sortBy, String sortDirection) {
-        return PageRequests.from(page, size, sortBy, sortDirection, SortFields.ORDER_SORT_FIELDS, DEFAULT_SORT_FIELD);
+        return PageRequestUtils.raw(page, size, sortBy, sortDirection);
     }
 }
