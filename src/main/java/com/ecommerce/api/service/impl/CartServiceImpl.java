@@ -76,9 +76,9 @@ class CartServiceImpl implements CartService {
         Objects.requireNonNull(request, "Update cart item request cannot be null.");
 
         Cart cart = findExistingCart(user, cartToken)
-                .orElseThrow(() -> new ResourceNotFoundException("Item with product id " + productId + " not found in cart."));
+                .orElseThrow(() -> itemNotFound(productId));
         CartItem targetItem = cart.findItemByProductId(productId)
-                .orElseThrow(() -> new ResourceNotFoundException("Item with product id " + productId + " not found in cart."));
+                .orElseThrow(() -> itemNotFound(productId));
 
         Product product = productRepository.getOrThrow(productId);
         validateStockAvailability(product, (long) request.quantity());
@@ -134,5 +134,9 @@ class CartServiceImpl implements CartService {
             );
             throw InsufficientStockException.of(product, requestedQuantity);
         }
+    }
+
+    private ResourceNotFoundException itemNotFound(Long productId) {
+        return new ResourceNotFoundException("Item with product id " + productId + " not found in cart.");
     }
 }
