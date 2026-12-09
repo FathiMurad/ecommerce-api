@@ -6,12 +6,12 @@ import com.ecommerce.api.repository.OrderRepository;
 import com.ecommerce.api.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Periodically cancels stale pending orders to release reserved product inventory back to the catalog.
@@ -33,23 +33,32 @@ public class PendingOrderExpiryJob {
     )
     public void cancelExpiredPendingOrders() {
         LocalDateTime cutoff = LocalDateTime.now().minusMinutes(EXPIRY_MINUTES);
-        Page<Order> expiredPage = orderRepository.findByStatusAndCreatedAtBefore(
-                OrderStatus.PENDING,
-                cutoff,
-                PageRequest.of(0, BATCH_SIZE)
-        );
-
         int cancelledCount = 0;
-        for (Order order : expiredPage.getContent()) {
-            try {
-                if (orderService.cancelIfPending(order.getTrackingNumber())) {
-                    cancelledCount++;
-                    log.warn("Cancelled expired PENDING orderId={} created at {}", order.getId(), order.getCreatedAt());
+        List<Order> expiredBatch;
+        int cancelledInBatch;
+
+        do {
+            expiredBatch = orderRepository.findByStatusAndCreatedAtBefore(
+                    OrderStatus.PENDING,
+                    cutoff,
+                    PageRequest.of(0, BATCH_SIZE)
+            );
+            cancelledInBatch = 0;
+
+            for (Order order : expiredBatch) {
+                try {
+                    if (orderService.cancelIfPending(order.getTrackingNumber())) {
+                        cancelledCount++;
+                        cancelledInBatch++;
+                        log.info("Cancelled expired PENDING orderId={} created at {}", order.getId(), order.getCreatedAt());
+                    }
+                } catch (Exception ex) {
+                    log.error("Failed to cancel expired PENDING orderId={}: {}", order.getId(), ex.getMessage(), ex);
                 }
-            } catch (Exception ex) {
-                log.error("Failed to cancel expired PENDING orderId={}: {}", order.getId(), ex.getMessage(), ex);
             }
-        }
+
+            // Stop if no orders were cancelled in this batch to avoid an infinite loop on persistent failures
+        } while (!expiredBatch.isEmpty() && cancelledInBatch > 0);
 
         if (cancelledCount > 0) {
             log.info("PendingOrderExpiryJob cancelled {} expired PENDING orders", cancelledCount);

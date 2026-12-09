@@ -4,12 +4,12 @@ import com.ecommerce.api.entity.Cart;
 import com.ecommerce.api.repository.CartRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Periodically removes abandoned anonymous guest carts inactive beyond the retention threshold.
@@ -28,16 +28,16 @@ public class GuestCartCleanupJob {
     public void cleanupAbandonedGuestCarts() {
         LocalDateTime cutoff = LocalDateTime.now().minusDays(RETENTION_DAYS);
         int deletedCount = 0;
+        List<Cart> expiredBatch;
 
-        while (true) {
-            Page<Cart> expiredBatch = cartRepository.findByUserIsNullAndUpdatedAtBefore(cutoff, PageRequest.of(0, BATCH_SIZE));
-            if (expiredBatch.isEmpty()) {
-                break;
+        do {
+            expiredBatch = cartRepository.findByUserIsNullAndUpdatedAtBefore(cutoff, PageRequest.of(0, BATCH_SIZE));
+            if (!expiredBatch.isEmpty()) {
+                // Use entity deletion rather than bulk JPQL delete to trigger JPA cascade removal of cart items
+                cartRepository.deleteAll(expiredBatch);
+                deletedCount += expiredBatch.size();
             }
-            // Use entity deletion rather than bulk JPQL delete to trigger JPA cascade removal of cart items
-            cartRepository.deleteAll(expiredBatch.getContent());
-            deletedCount += expiredBatch.getNumberOfElements();
-        }
+        } while (!expiredBatch.isEmpty());
 
         if (deletedCount > 0) {
             log.info("GuestCartCleanupJob removed {} abandoned guest carts older than {} days", deletedCount, RETENTION_DAYS);
