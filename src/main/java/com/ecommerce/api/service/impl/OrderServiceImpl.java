@@ -171,7 +171,7 @@ class OrderServiceImpl implements OrderService {
         }
 
         if (newStatus == OrderStatus.CONFIRMED
-                && (order.getId() == null || !paymentRepository.existsByOrderIdAndStatus(order.getId(), PaymentStatus.COMPLETED))) {
+                && !paymentRepository.existsByOrderIdAndStatus(order.getId(), PaymentStatus.COMPLETED)) {
             throw new BusinessRuleViolationException("Order cannot be confirmed without a completed payment.");
         }
 
@@ -216,10 +216,6 @@ class OrderServiceImpl implements OrderService {
     }
 
     private void synchronizePaymentWithOrderTransition(Order order, OrderStatus newStatus) {
-        if (order.getId() == null) {
-            return;
-        }
-
         paymentRepository.findByOrderId(order.getId()).ifPresent(payment -> {
             if (newStatus == OrderStatus.CANCELLED) {
                 if (payment.getStatus() == PaymentStatus.COMPLETED) {

@@ -78,9 +78,9 @@ public class Payment {
     @Column(name = "failure_reason", length = FAILURE_REASON_MAX_LENGTH)
     private String failureReason;
 
-    @Column(name = "failed_attempts")
+    @Column(name = "failed_attempts", nullable = false)
     @Builder.Default
-    private Integer failedAttempts = 0;
+    private int failedAttempts = 0;
 
     @Version
     @Setter(AccessLevel.NONE)

@@ -67,7 +67,7 @@ class PaymentServiceImpl implements PaymentService {
         validateOrderPayable(order, request);
 
         Payment payment = resolvePayment(order);
-        int currentFailures = payment.getFailedAttempts() != null ? payment.getFailedAttempts() : 0;
+        int currentFailures = payment.getFailedAttempts();
         if (currentFailures >= MAX_FAILED_ATTEMPTS) {
             throw new ConflictException(
                     "Maximum payment retry attempts (" + MAX_FAILED_ATTEMPTS + ") exceeded for order."
@@ -140,7 +140,6 @@ class PaymentServiceImpl implements PaymentService {
         if (outcome.orderStatusOrNull() != null) {
             orderService.updateOrderStatus(order.getTrackingNumber(), outcome.orderStatusOrNull());
         } else if (outcome.paymentStatus() == PaymentStatus.FAILED
-                && savedPayment.getFailedAttempts() != null
                 && savedPayment.getFailedAttempts() >= MAX_FAILED_ATTEMPTS) {
             log.warn(
                     "Maximum payment retry attempts ({}) reached for orderId={}. Cancelling order and restoring stock.",
