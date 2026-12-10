@@ -27,6 +27,8 @@ import java.time.Duration;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 
+import static com.ecommerce.api.util.IntegrationTestSupport.BEARER_PREFIX;
+import static com.ecommerce.api.util.IntegrationTestSupport.HEADER_AUTHORIZATION;
 import static com.ecommerce.api.util.IntegrationTestSupport.HEADER_CART_TOKEN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -116,9 +118,14 @@ class ObservabilityMetricsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Actuator Prometheus endpoint should expose metrics in Prometheus exposition format")
+    @DisplayName("Actuator Prometheus endpoint requires ADMIN role and exposes metrics in Prometheus exposition format")
     void shouldExposeMetricsFromPrometheusEndpoint() throws Exception {
-        MvcResult result = mockMvc.perform(get(ACTUATOR_PROMETHEUS_URL))
+        mockMvc.perform(get(ACTUATOR_PROMETHEUS_URL))
+                .andExpect(status().isUnauthorized());
+
+        String adminToken = testSupport.obtainAdminToken(mockMvc);
+        MvcResult result = mockMvc.perform(get(ACTUATOR_PROMETHEUS_URL)
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken))
                 .andExpect(status().isOk())
                 .andReturn();
 
@@ -168,9 +175,11 @@ class ObservabilityMetricsIntegrationTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
         // 4. Verify Prometheus registry contains all custom business metrics (including async order metric)
+        String adminToken = testSupport.obtainAdminToken(mockMvc);
         await().atMost(Duration.ofSeconds(5))
                 .untilAsserted(() -> {
-                    MvcResult metricsResult = mockMvc.perform(get(ACTUATOR_PROMETHEUS_URL))
+                    MvcResult metricsResult = mockMvc.perform(get(ACTUATOR_PROMETHEUS_URL)
+                                    .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken))
                             .andExpect(status().isOk())
                             .andReturn();
 
