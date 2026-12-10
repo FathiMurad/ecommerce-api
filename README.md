@@ -22,14 +22,14 @@ A production-minded, secure, and containerized backend REST API for an enterpris
 - **Resilient Payment & Lifecycle Management**: Single payment record per order with Luhn and expiry validation, automatic order cancellation and stock restoration after 5 consecutive payment declines, scheduled expiration of unpaid `PENDING` orders after 30 minutes (`PendingOrderExpiryJob`), and automatic `REFUNDED` transition when a paid order is cancelled.
 - **Caching & Lazy Guest Cart Lifecycle**: Caffeine product catalog cache (2-minute TTL with immediate eviction on checkout, cancellation, or product updates) and lazy guest cart persistence with explicit mutation activity timestamps (`markActive()`) and daily cleanup of carts inactive for over 30 days (`GuestCartCleanupJob`).
 - **Containerized Infrastructure**: Multi-stage Docker build running under an unprivileged user (`appuser`), orchestrated alongside PostgreSQL with automated health checks.
-- **Automated Quality Gate**: 60 automated integration and service tests using `MockMvc` against a live PostgreSQL instance, verified via GitHub Actions CI.
+- **Automated Quality Gate**: 61 automated integration and service tests using `MockMvc` against a live PostgreSQL instance, verified via GitHub Actions CI.
 
 ---
 
 ## Design Decisions
 
 - **Inventory & Payment Concurrency**: Stock is decremented using a single conditional query (`UPDATE ... WHERE stock_quantity >= :qty`) alongside `@Version`, ensuring concurrent checkouts never oversell and losing requests receive a clean `409 Conflict` (`Insufficient stock`). Duplicate concurrent checkouts on the same cart token and duplicate concurrent payment requests on the same pending order are both guarded via optimistic locking and unique database constraints. Verified by `ConcurrencyIntegrationTest`.
-- **IDOR & Guest Order Protection**: Orders belonging to registered users return `404 Not Found` (rather than `403 Forbidden`) to non-owners, preventing tracking number enumeration. Email-based order search (`GET /api/orders?customerEmail=...`) is restricted exclusively to `ROLE_ADMIN` so newly registered accounts cannot access historical guest orders sharing the same email address.
+- **IDOR & Guest Order Protection**: Orders belonging to registered users return `404 Not Found` (rather than `403 Forbidden`) to non-owners, preventing tracking number enumeration. Public tracking lookups (`GET /api/orders/{trackingNumber}`) on unlinked guest orders return order status and line items while masking personally identifiable information (`customerName`, `customerEmail`, and `shippingAddress` are returned as `null`) for non-admin callers. Email-based order search (`GET /api/orders?customerEmail=...`) is restricted exclusively to `ROLE_ADMIN` so newly registered accounts cannot access historical guest orders sharing the same email address.
 - **Payment Failures & Order Expiry**: A declined card keeps the order `PENDING` so the customer can retry with another card; on the 5th consecutive failure, the order is automatically cancelled and inventory is restored. Unpaid `PENDING` orders expire after 30 minutes via `PendingOrderExpiryJob` using `cancelIfPending` so an order paid concurrently is never cancelled.
 - **Lazy Guest Carts**: Guest carts are created in the database only when the first item is added (`GET /api/cart` never inserts or updates a database row). Every cart mutation (`add` / `update` / `remove` / `clear`) calls `markActive()` so `GuestCartCleanupJob` only purges genuinely abandoned carts inactive for over 30 days.
 - **Transactional Integrity of Metrics & Events**: Business counters and asynchronous `OrderPlacedEvent` listeners execute only after database transaction commit (`afterCommit` / `AFTER_COMMIT`), preventing ghost metrics or emails on rolled-back transactions.
@@ -69,7 +69,7 @@ To keep the core architecture focused and thoroughly tested, the following featu
 | **Observability** | Micrometer, Prometheus Metrics Registry, Spring Boot Actuator |
 | **API Documentation** | OpenAPI 3.1 / Swagger UI (`springdoc-openapi` 3.2.0) |
 | **Containerization** | Docker (Multi-stage build, Alpine JRE 21), Docker Compose |
-| **Testing** | JUnit 5, MockMvc, AssertJ, Spring Boot TestContext (60 tests) |
+| **Testing** | JUnit 5, MockMvc, AssertJ, Spring Boot TestContext (61 tests) |
 | **CI/CD** | GitHub Actions Pipeline |
 
 ---

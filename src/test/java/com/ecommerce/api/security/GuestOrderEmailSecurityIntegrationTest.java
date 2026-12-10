@@ -14,12 +14,13 @@ import java.util.UUID;
 
 import static com.ecommerce.api.util.IntegrationTestSupport.BEARER_PREFIX;
 import static com.ecommerce.api.util.IntegrationTestSupport.HEADER_AUTHORIZATION;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Integration tests verifying account takeover prevention and isolation between guest orders and registered accounts.
+ * Integration tests verifying account takeover prevention, guest order PII masking, and isolation between guest orders and registered accounts.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -27,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class GuestOrderEmailSecurityIntegrationTest {
 
     private static final String ORDERS_URL = "/api/orders";
+    private static final String ORDER_BY_TRACKING_URL = "/api/orders/";
     private static final String MY_ORDERS_URL = "/api/orders/my-orders";
     private static final String PARAM_CUSTOMER_EMAIL = "customerEmail";
     private static final String FIELD_TRACKING_NUMBER = "trackingNumber";
@@ -74,5 +76,49 @@ class GuestOrderEmailSecurityIntegrationTest {
                         .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0]." + FIELD_TRACKING_NUMBER).value(guestTrackingNumber));
+    }
+
+    @Test
+    @DisplayName("Guest order tracking endpoint masks customer PII for non-admin callers and exposes it to ADMIN")
+    void shouldMaskGuestOrderPiiForNonAdminAndExposeToAdmin() throws Exception {
+        String guestEmail = "pii-check-" + UUID.randomUUID() + "@example.com";
+        String guestName = "Masked Guest";
+        String guestAddress = "Private Avenue 10, Haifa";
+        Long productId = testSupport.resolveProductWithMinimumStock(1);
+
+        JsonNode orderNode = testSupport.checkoutGuestOrder(
+                mockMvc, productId, 1, guestName, guestEmail, guestAddress
+        );
+        String trackingNumber = orderNode.path(FIELD_TRACKING_NUMBER).asText();
+
+        // 1. Unauthenticated tracking lookup returns status & items, but masks customer PII
+        mockMvc.perform(get(ORDER_BY_TRACKING_URL + trackingNumber))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trackingNumber").value(trackingNumber))
+                .andExpect(jsonPath("$.customerName").value(nullValue()))
+                .andExpect(jsonPath("$.customerEmail").value(nullValue()))
+                .andExpect(jsonPath("$.shippingAddress").value(nullValue()));
+
+        // 2. Non-admin authenticated customer lookup also masks unlinked guest order PII
+        String customerToken = testSupport.registerCustomerAndGetToken(
+                mockMvc, "Other", "Customer", "other-" + UUID.randomUUID() + "@example.com", DEFAULT_TEST_PASSWORD
+        );
+        mockMvc.perform(get(ORDER_BY_TRACKING_URL + trackingNumber)
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + customerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trackingNumber").value(trackingNumber))
+                .andExpect(jsonPath("$.customerName").value(nullValue()))
+                .andExpect(jsonPath("$.customerEmail").value(nullValue()))
+                .andExpect(jsonPath("$.shippingAddress").value(nullValue()));
+
+        // 3. ROLE_ADMIN tracking lookup returns full customer PII
+        String adminToken = testSupport.obtainAdminToken(mockMvc);
+        mockMvc.perform(get(ORDER_BY_TRACKING_URL + trackingNumber)
+                        .header(HEADER_AUTHORIZATION, BEARER_PREFIX + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trackingNumber").value(trackingNumber))
+                .andExpect(jsonPath("$.customerName").value(guestName))
+                .andExpect(jsonPath("$.customerEmail").value(guestEmail))
+                .andExpect(jsonPath("$.shippingAddress").value(guestAddress));
     }
 }
