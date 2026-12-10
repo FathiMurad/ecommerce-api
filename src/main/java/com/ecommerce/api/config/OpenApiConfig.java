@@ -49,7 +49,7 @@ public class OpenApiConfig {
                 "/api/cart/items/{productId}",
                 "/api/orders/checkout",
                 "/api/orders/{trackingNumber}",
-                "/api/orders/{trackingNumber}/payments"
+                "/api/payments/orders/{trackingNumber}"
         );
 
         return openApi -> {
