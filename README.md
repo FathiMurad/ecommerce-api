@@ -28,18 +28,18 @@ cp .env.example .env
 
 ```
 
-* `JWT_SECRET_KEY`: Base64 or raw secret of at least 256 bits (e.g., `openssl rand -base64 32`).
+* `JWT_SECRET_KEY`: Base64-encoded secret of at least 256 bits (e.g., `openssl rand -base64 32`).
 * `SECURITY_PEPPER`: Global HMAC-SHA256 secret of at least 32 characters.
 * `DB_PASSWORD`: PostgreSQL password.
 
-> **Fail-Fast Startup:** Leaving `CHANGE_ME` in `DB_PASSWORD`, `JWT_SECRET_KEY`, or `SECURITY_PEPPER` (or providing a weak key) intentionally causes the application to fail fast on startup.
+> **Fail-Fast Startup:** Leaving `CHANGE_ME` in `JWT_SECRET_KEY` or `SECURITY_PEPPER` (or providing a weak key) intentionally causes the application to fail on startup. Choose a strong `DB_PASSWORD` as well (not enforced).
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `DB_NAME` | Yes | `ecommerce_db` | PostgreSQL database name |
 | `DB_USERNAME` | Yes | `postgres` | PostgreSQL database user |
-| `DB_PASSWORD` | Yes | — | PostgreSQL password (must not be `CHANGE_ME`) |
-| `JWT_SECRET_KEY` | Yes | — | HMAC-SHA256 signing key (>= 256 bits) |
+| `DB_PASSWORD` | Yes | — | PostgreSQL password (use a strong value) |
+| `JWT_SECRET_KEY` | Yes | — | Base64-encoded HMAC-SHA256 signing key (>= 256 bits) |
 | `SECURITY_PEPPER` | Yes | — | Global server-side HMAC-SHA256 password pepper (>= 32 chars) |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | No | *(empty)* | Seeds initial `ROLE_ADMIN` account on startup; skipped if blank |
 | `CUSTOMER_EMAIL` / `CUSTOMER_PASSWORD` | No | *(empty)* | Seeds initial `ROLE_CUSTOMER` account on startup; skipped if blank |
@@ -86,7 +86,7 @@ Get-Content .env | Where-Object { $_ -and $_ -notmatch '^\s*#' } | ForEach-Objec
 
 ### 4. Running Integration Tests
 
-The 61 integration and service tests run against a live PostgreSQL instance at `jdbc:postgresql://localhost:5432/ecommerce_db` using `src/test/resources/application.properties`. Because `spring.datasource.password` is intentionally bound to `${SPRING_DATASOURCE_PASSWORD}` with no hardcoded fallback, set it in your environment before running Maven:
+The 61 integration and service tests run against a live PostgreSQL instance (`jdbc:postgresql://localhost:5432/ecommerce_db` by default in `src/test/resources/application.properties`). Because `spring.datasource.password` is intentionally bound to `${SPRING_DATASOURCE_PASSWORD}` with no hardcoded fallback, set it in your environment before running Maven. The test suite writes test records (users, carts, orders) to the target database, so consider pointing `SPRING_DATASOURCE_URL` at a dedicated test database when running alongside local development data:
 
 **Windows (PowerShell):**
 
@@ -114,17 +114,17 @@ Anonymous shoppers do not need an account to browse, manage a cart, checkout, or
 
 1. **Create / Add Item**: Call `POST /api/cart/items` without an `Authorization` header. The server lazily creates a persistent guest cart and returns a UUID `cartToken` field in the JSON response body (`CartResponse`).
 2. **Subsequent Cart & Checkout Calls**: Pass that UUID back in the `X-Cart-Token` request header on `GET /api/cart`, `PUT /api/cart/items/{productId}`, `DELETE /api/cart/items/{productId}`, `DELETE /api/cart`, and `POST /api/orders/checkout`.
-3. **Cart Merge on Auth**: Including `X-Cart-Token` during `POST /api/auth/login` or `POST /api/auth/register` automatically merges guest cart items into the authenticated user's cart.
+3. **Cart Merge**: When an authenticated user calls any cart endpoint or `POST /api/orders/checkout` with an `X-Cart-Token` header, the guest cart items are merged into the user's cart.
 
 ### Endpoints & Access Control
 
 | Domain | Method & Path | Access | Description |
 | --- | --- | --- | --- |
-| **Auth** | `POST /api/auth/register` | Public | Register a `ROLE_CUSTOMER` account (merges optional `X-Cart-Token`) |
+| **Auth** | `POST /api/auth/register` | Public | Register a `ROLE_CUSTOMER` account |
 | **Auth** | `POST /api/auth/login` | Public | Authenticate user and return a 24-hour JWT Bearer token |
-| **Categories** | `GET /api/categories` | Public | List all product categories |
+| **Categories** | `GET /api/categories`, `GET /api/categories/{id}` | Public | List all product categories or fetch a single category |
 | **Categories** | `POST / PUT / DELETE /api/categories/**` | `ADMIN` | Create, update, or delete categories |
-| **Products** | `GET /api/products`, `GET /api/products/{id}` | Public | Paginated, whitelist-sorted product catalog and product details |
+| **Products** | `GET /api/products`, `GET /api/products/{id}`, `GET /api/products/category/{categoryId}` | Public | Paginated, whitelist-sorted product catalog, category filter, and product details |
 | **Products** | `POST / PUT / DELETE /api/products/**` | `ADMIN` | Create, update, or delete catalog products and image galleries |
 | **Cart** | `GET / POST / PUT / DELETE /api/cart/**` | Public / Auth | Manage guest (`X-Cart-Token`) or authenticated shopping cart |
 | **Orders** | `POST /api/orders/checkout` | Public / Auth | Atomically reserve stock and create a `PENDING` order |
@@ -132,7 +132,7 @@ Anonymous shoppers do not need an account to browse, manage a cart, checkout, or
 | **Orders** | `GET /api/orders/my-orders` | Authenticated | Paginated order history for the logged-in customer |
 | **Orders** | `GET /api/orders?customerEmail=...` | `ADMIN` | Search all orders by customer email |
 | **Orders** | `PATCH /api/orders/{trackingNumber}/status` | `ADMIN` | Transition order status (`CONFIRMED`, `SHIPPED`, `DELIVERED`, `CANCELLED`) |
-| **Payments** | `POST /api/orders/{trackingNumber}/payments` | Public / Auth | Process payment (cards ending in `0000` decline; others approve) |
+| **Payments** | `POST /api/payments/orders/{trackingNumber}` | Public / Auth | Process payment (cards ending in `0000` decline; others approve) |
 | **Observability** | `GET /actuator/health` | Public | Container liveness and readiness probe |
 | **Observability** | `GET /actuator/prometheus` | `ADMIN` | Prometheus metrics scrape endpoint |
 
@@ -142,7 +142,7 @@ Anonymous shoppers do not need an account to browse, manage a cart, checkout, or
 
 ### Request Flow & Package Structure
 
-Incoming requests pass through `RateLimitFilter` and `JwtAuthenticationFilter` before reaching the layered domain core (`controller` -> `service` -> `repository`):
+Incoming requests pass through `RateLimitingFilter` and `JwtAuthenticationFilter` before reaching the layered domain core (`controller` -> `service` -> `repository`):
 
 ```text
 com.ecommerce.api
@@ -154,7 +154,7 @@ com.ecommerce.api
 ├── security       # Stateless JWT filter, Caffeine token-bucket rate limiter, IDOR policy, JSON error handlers
 ├── event          # OrderPlacedEvent & @TransactionalEventListener(phase = AFTER_COMMIT) async handlers
 ├── scheduler      # PendingOrderExpiryJob (30 min TTL) & GuestCartCleanupJob (30-day inactivity TTL)
-├── config         # Async executor, Caffeine cache, OpenAPI, scheduling, and Jackson/UTC configuration
+├── config         # Async executor, Caffeine cache, OpenAPI, and scheduling configuration
 ├── bootstrap      # Idempotent startup seeding (DataSeeder) for accounts and supermarket catalog
 ├── exception      # Domain exceptions and unified GlobalExceptionHandler
 ├── constant       # Centralized security, payment, money, cache, and Micrometer metric constants
