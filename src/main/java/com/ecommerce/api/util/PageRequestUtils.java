@@ -59,24 +59,4 @@ public final class PageRequestUtils {
 
         return PageRequest.of(page, size, safeSort);
     }
-
-    public static Pageable from(
-            int page,
-            int size,
-            String sortBy,
-            String sortDirection,
-            Set<String> allowedSortProperties,
-            String defaultSortProperty
-    ) {
-        int safePage = Math.max(page, 0);
-        int safeSize = (size <= 0) ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
-
-        String property = (sortBy != null && allowedSortProperties.contains(sortBy.trim()))
-                ? sortBy.trim()
-                : defaultSortProperty;
-
-        Sort.Direction direction = "desc".equalsIgnoreCase(sortDirection) ? Sort.Direction.DESC : Sort.Direction.ASC;
-
-        return PageRequest.of(safePage, safeSize, Sort.by(direction, property));
-    }
 }
