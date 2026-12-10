@@ -185,10 +185,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(RateLimitExceededException.class)
     public ResponseEntity<ErrorResponse> handleRateLimitExceededException(RateLimitExceededException ex) {
         log.warn("Rate limit exceeded: {}", ex.getMessage());
-        ResponseEntity<ErrorResponse> baseResponse = buildResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
-        return ResponseEntity.status(baseResponse.getStatusCode())
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
-                .body(baseResponse.getBody());
+                .body(buildErrorBody(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), null));
     }
 
     @ExceptionHandler(Exception.class)
@@ -206,13 +205,20 @@ public class GlobalExceptionHandler {
             String message,
             Map<String, String> validationErrors
     ) {
-        ErrorResponse errorResponse = ErrorResponse.builder()
+        return ResponseEntity.status(status).body(buildErrorBody(status, message, validationErrors));
+    }
+
+    private ErrorResponse buildErrorBody(
+            HttpStatus status,
+            String message,
+            Map<String, String> validationErrors
+    ) {
+        return ErrorResponse.builder()
                 .status(status.value())
                 .error(status.getReasonPhrase())
                 .message(message)
                 .timestamp(LocalDateTime.now())
                 .validationErrors(validationErrors)
                 .build();
-        return ResponseEntity.status(status).body(errorResponse);
     }
 }
